@@ -14,9 +14,9 @@
     "test": "tsx scripts/selftest.ts"
   },
   "devDependencies": {
-    "@types/node": "24.19.2",
+    "@types/node": "24.19.4",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
-    "vite": "8.3.5"
+    "vite": "8.4.0"
   }
 }
