@@ -338,6 +338,7 @@ progression through ages, all deterministic from the seed. You watch and inspect
       (settings, no file), `SECURITY.md` for private vulnerability reporting.
 - [x] Issues, pull requests, check status and review comments from the terminal: the `gh` CLI (login in the OS keyring);
       Claude never merges, merging stays with the owner
+- [ ] Scripts: from PowerShell 7, `run.cmd` splits an argument with `&` and no spaces (a screenshot URL), even quoted; `run.ps1` should not.
 - [ ] Save/load UI: seed + `DeltaStore.toJSON()` is the whole save; export/import file, IndexedDB
 - [x] Wiki: Home, Using the inspector, Skins, Simulation, Architecture, Development, with screenshots. The README
       is the short version. Keep the Wiki in step with behavior changes.
