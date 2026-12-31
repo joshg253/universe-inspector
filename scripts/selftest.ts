@@ -1,4 +1,5 @@
 // Core invariants, run with `npm test`. No browser needed: core/ has no DOM.
+import './landtest';
 import assert from 'node:assert/strict';
 import { DeltaStore } from '../src/core/deltas';
 import { MAX_SOLAR_DAY, MIN_DAYS_PER_YEAR, orbitalPeriod, roadNet, solarDay, bodySites, genBody, genRecord, genSite, genSystem, genUniverse, liveSite, settledBodyIndexes, siteLifeSeed } from '../src/core/generate';
@@ -96,7 +97,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
 {
   const run = () =>
     ['small', 'medium', 'large'].map((size, i) =>
-      json(layoutTown(64, size as 'small' | 'medium' | 'large', [40, 700, 5000][i]!, 0.45, { fresh: 2, salt: 0, soil: 2, timber: 2, stone: 2, fish: 1 }, rngFor('alpha', `town/${size}`, 'layout'))),
+      json(layoutTown(64, size as 'small' | 'medium' | 'large', [40, 700, 5000][i]!, 0.45, { fresh: 2, salt: 0, soil: 2, timber: 2, stone: 2, fish: 1, ore: 1 }, rngFor('alpha', `town/${size}`, 'layout'))),
     );
   const native = run();
   const nativeSort = Array.prototype.sort;
@@ -809,15 +810,17 @@ assert.equal(viewLevel('s1/b2'), 'body');
         const sd = siteLifeSeed(s, 0, b, st.index);
         const l = new SiteLife(s, sd);
         let peak = 0;
+        let emptied = false;
         for (let y = 100; y <= 1000; y += 100) {
-          l.advanceTo(52 * y);
+          // Year by year: a town can empty and be settled again between two centuries.
+          for (let q = y - 99; q <= y; q++) (l.advanceTo(52 * q), (emptied ||= l.living === 0));
           peak = Math.max(peak, Array.from({ length: l.dwellingCount }, (_, i) => i).filter((i) => l.isBuilt(i)).length);
           Array.from({ length: l.dwellingCount }, (_, i) => i).forEach((i) => {
             if (!l.isBuilt(i)) assert.equal(l.residents(i).length, 0, 'nobody lives in a ruin');
           });
         }
         if (peak >= 0.9 * sd.dwellings.length) full++;
-        if (l.living === 0) extinct++;
+        if (emptied || l.living === 0) extinct++;
       }
     }
   }
@@ -847,7 +850,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
   assert.ok(r.soil[11 * W + 35]! > 0, 'lowland holds soil');
   const gas = buildResources(cells, W, H, 'gaseous', flat, flat);
   assert.ok([gas.water, gas.soil, gas.timber, gas.stone].every((a) => a.every((v) => v === 0)), 'a gas giant holds nothing');
-  const base = { fresh: 0, salt: 0, soil: 0, timber: 0, stone: 0, fish: 0 };
+  const base = { fresh: 0, salt: 0, soil: 0, timber: 0, stone: 0, fish: 0, ore: 0 };
   assert.equal(riverChance(base), 0, 'no water, no river');
   assert.ok(riverChance({ ...base, salt: 2 }) > 0 && riverChance({ ...base, salt: 2 }) < riverChance({ ...base, fresh: 1 }), 'a coast alone gives a creek at most');
   assert.ok(riverChance({ ...base, fresh: 1 }) < riverChance({ ...base, fresh: 2 }) && riverChance({ ...base, fresh: 2 }) < riverChance({ ...base, fresh: 3 }), 'more fresh water, likelier river');
@@ -936,13 +939,13 @@ assert.equal(viewLevel('s1/b2'), 'body');
 
 // 9. Resource workplaces and food: a mill, quarry or dock only stands where its resource is around, and poor land grows less.
 {
-  assert.ok(foodSupply({ fresh: 0, salt: 0, soil: 0, timber: 0, stone: 0, fish: 0 }) === 0, 'no food without soil, fish or water');
-  assert.ok(foodSupply({ fresh: 3, salt: 0, soil: 3, timber: 0, stone: 0, fish: 3 }) === 1, 'plentiful land feeds fully');
+  assert.ok(foodSupply({ fresh: 0, salt: 0, soil: 0, timber: 0, stone: 0, fish: 0, ore: 0 }) === 0, 'no food without soil, fish or water');
+  assert.ok(foodSupply({ fresh: 3, salt: 0, soil: 3, timber: 0, stone: 0, fish: 3, ore: 0 }) === 1, 'plentiful land feeds fully');
   assert.ok(
-    foodSupply({ fresh: 2, salt: 0, soil: 2, timber: 0, stone: 0, fish: 1 }) > foodSupply({ fresh: 2, salt: 0, soil: 0, timber: 0, stone: 0, fish: 1 }),
+    foodSupply({ fresh: 2, salt: 0, soil: 2, timber: 0, stone: 0, fish: 1, ore: 0 }) > foodSupply({ fresh: 2, salt: 0, soil: 0, timber: 0, stone: 0, fish: 1, ore: 0 }),
     'soil adds food',
   );
-  const need = { mill: 'timber', quarry: 'stone', dock: 'fish', farm: 'soil', mine: 'stone' } as const;
+  const need = { mill: 'timber', quarry: 'stone', dock: 'fish', farm: 'soil', mine: 'ore' } as const;
   const seen = { mill: 0, quarry: 0, dock: 0, farm: 0, mine: 0 };
   let fed = 0;
   let starved = 0;
@@ -961,8 +964,9 @@ assert.equal(viewLevel('s1/b2'), 'body');
         }
         if (pairs < 6 && sd.dwellings.length > 12) {
           pairs++;
-          const rich = new SiteLife(s, { ...sd, food: 1 });
-          const poor = new SiteLife(s, { ...sd, food: 0 });
+          // Without the land's stocks: wear, which faster growth brings on sooner, is tested on its own (landtest.ts).
+          const rich = new SiteLife(s, { ...sd, food: 1, around: undefined });
+          const poor = new SiteLife(s, { ...sd, food: 0, around: undefined });
           rich.advanceTo(52 * 150);
           poor.advanceTo(52 * 150);
           fed += rich.living;
@@ -1365,7 +1369,8 @@ assert.equal(viewLevel('s1/b2'), 'body');
     for (let y = 0; y < n; y++) cells[y * n + 20] = 1;
     for (let y = 14; y < 17; y++) for (let x = 14; x < 17; x++) cells[y * n + x] = 2;
     const dwellings = Array.from({ length: 8 }, (_, i) => ({ path: `d${i}`, kind: 'home', residents: 3, x: 2 + 3 * i, y: 7, w: 2, h: 2 }));
-    return { path: 's0/b0/t0', dwellings, grid: { n, cells } };
+    // Stone and nothing else: with it used up (below) there is nothing to live on, so those towns fail.
+    return { path: 's0/b0/t0', dwellings, grid: { n, cells }, around: { soil: 0, timber: 0, stone: 1 } };
   };
   const R = 4; // streets within this many cells of an occupied building are kept up
   let dead = 0;
@@ -1373,6 +1378,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
   for (let k = 0; k < 40; k++) {
     const sd = mk();
     const l = new SiteLife(`decay${k}`, sd);
+    if (k % 2) l.land!.stock.stone = 0;
     assert.ok(l.wear.every((v) => v === 0), 'a new town has no worn streets');
     let derelict = -1;
     let ruin = -1;
@@ -1411,6 +1417,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
     }
     if (l.wear.some((v) => v !== 0)) wornSeeds++;
     const jump = new SiteLife(`decay${k}`, mk());
+    if (k % 2) jump.land!.stock.stone = 0;
     jump.advanceTo(52 * 1500);
     assert.deepEqual(Array.from(jump.wear), Array.from(l.wear), 'jumping equals watching with decay');
   }
@@ -1467,7 +1474,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
           grew++;
           for (const h of after.dwellings.slice(seeded)) {
             assert.ok(h.door.x >= h.x && h.door.x < h.x + h.w && h.door.y >= h.y && h.door.y < h.y + h.h, 'the door is on the home');
-            for (const p of after.plots) if (p.dwelling >= 0 && !l.isCleared(p.dwelling)) assert.ok(h.x + h.w <= p.x || p.x + p.w <= h.x || h.y + h.h <= p.y || p.y + p.h <= h.y, 'a home the town added keeps off held parcels');
+            for (const p of after.plots) if (p.dwelling >= 0 && !l.isCleared(p.dwelling) && !l.isCleared(+h.path.split('/d')[1]!)) assert.ok(h.x + h.w <= p.x || p.x + p.w <= h.x || h.y + h.h <= p.y || p.y + p.h <= h.y, 'a home the town added keeps off held parcels');
             if (h.track?.length) {
               const last = h.track[h.track.length - 1]!;
               const lx = (last >> 3) % after.w;

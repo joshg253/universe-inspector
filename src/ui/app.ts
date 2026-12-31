@@ -200,7 +200,7 @@ export function startApp(root: HTMLElement): void {
     onOpen: (p) => open(p),
     onLens: () => syncUrl(),
   });
-  if (['age', 'fill', 'water', 'soil', 'timber', 'stone'].includes(query.get('lens') ?? '')) map.lens = query.get('lens') as typeof map.lens;
+  if (['age', 'fill', 'water', 'soil', 'timber', 'stone', 'ore'].includes(query.get('lens') ?? '')) map.lens = query.get('lens') as typeof map.lens;
   map.marks = state.marks;
   map.features = state.features;
 

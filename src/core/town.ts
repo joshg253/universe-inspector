@@ -371,7 +371,7 @@ export function layoutTown(N: number, size: SizeClass, population: number, river
       quarry: around.stone * (2 + 5 * d),
       dock: around.fish * (2 + 4 * d),
       farm: around.soil * (2 + 3 * d),
-      mine: around.stone * (1 + 3 * d),
+      mine: around.ore * (2 + 4 * d),
       warehouse: 1 + 5 * d,
     }) as DwellingKind;
     b.residents =

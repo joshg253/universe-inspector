@@ -6,6 +6,7 @@
 //
 // People keep one identity for life: their path is `<dwelling they started in>/p<n>`. Where they live now is a
 // separate fact (`residence`), so moving house never changes who they are or breaks a link to them.
+import { Land, SPENT, type Stock } from './land';
 import { hash32 } from './rng';
 import { WEEK, YEAR } from './time';
 import type { DwellingKind, DwellingSummary, SiteView } from './types';
@@ -73,7 +74,7 @@ const FOUND_MAX_AGE = 35;
 const HOUSEHOLD_PER_VACANT_WEEK = 0.012 / 52;
 /** Chance per week, for each full home that cannot grow, that a reserve plot is started. */
 const BUILD_PER_PRESSED_WEEK = 0.3 / 52;
-const WORK_PER_LAND = 0.05; // chance an appended building is a workplace, per point of the land's soil + timber + stone (0..9), at most WORK_MAX
+const WORK_PER_LAND = 0.05; // chance an appended building is a workplace, per point left of the land's soil + timber + stone + ore (0..12), at most WORK_MAX
 const WORK_MAX = 0.35;
 const HUNGRY_FARM = 0.7; // a hungry town on farmland makes its next appended building a farm this often
 
@@ -213,25 +214,20 @@ function seasonOf(base: number, week: number): { deaths: number; births: number 
   return { deaths: 1, births: 1 };
 }
 
-/**
- * The district's fortune, 1 normal. About a quarter of places go into decline some time in the first 700 years (the soil
- * wears out, the ore or the forest is gone): fortune halves every 25 to 85 years from then, so households stop arriving,
- * births fall, and the place fades. Not tied to a resource yet: a stand-in for the economy.
- */
-function fortuneOf(base: number, week: number): number {
-  if (roll(base, 0, 0, 29) >= 0.25) return 1;
-  const startYear = 100 + Math.floor(roll(base, 0, 1, 29) * 600);
-  const half = 25 + roll(base, 0, 2, 29) * 60;
-  const years = week / 52;
-  if (years <= startYear) return 1;
-  // 2^-t from basic arithmetic only (exactly rounded, the same in every engine): halve per whole half-life, then a straight
-  // line across the rest.
-  const t = (years - startYear) / half;
-  const n = Math.min(60, Math.floor(t));
-  let p = 1;
-  for (let i = 0; i < n; i++) p *= 0.5;
-  return p * (1 - (t - Math.floor(t)) / 2);
-}
+/** The workplaces that draw on the land, and what each draws. */
+const WORKS_ON: Record<string, Stock> = { farm: 'soil', mill: 'timber', quarry: 'stone', mine: 'ore', dock: 'fish' };
+/** An empty settlement waits this long, then is settled again at this chance a year if its land is worth it. */
+const FORGOTTEN_YEARS = 10;
+const GHOST_YEARS = 30;
+const RESETTLE_PER_YEAR = 0.03;
+/** Homes the first new settlers put up. */
+const RESETTLE_HOMES = 4;
+const FORTUNE_HOLDS = 0.7;
+/** A town takes new ground, or rebuilds old, only while this share of its livelihood is left. */
+const EXPANDS_ABOVE = 0.7;
+/** A workplace on soil, timber or fish reopens once this share of it is back. */
+const REOPEN_ABOVE = 0.5;
+const WORKS_OF: Record<Stock, string> = { soil: 'farm', timber: 'mill', stone: 'quarry', ore: 'mine', fish: 'dock' };
 
 export interface SiteLifeSeed {
   path: string;
@@ -254,7 +250,9 @@ export interface SiteLifeSeed {
   /** How well the surroundings feed the town, 0..1 (absent: plenty). Poor land slows births, arrivals and new building. */
   food?: number;
   /** What the land around offers, 0..3 each (absent: appended buildings are homes). Appended workplaces come from it. */
-  around?: { soil: number; timber: number; stone: number };
+  around?: { soil: number; timber: number; stone: number; ore?: number; fish?: number; water?: number };
+  /** The part of those surroundings no neighbor also works, 0..1 (absent: all). Less means they run out sooner. */
+  share?: number;
   /** Whether the town may append dwellings and grow its grid when it runs out of plots (absent: it may not). */
   growable?: boolean;
   /** The grid's side cap when growable (absent: MAX_GRID). */
@@ -277,6 +275,14 @@ export class SiteLife {
   /** 0.55..1: how freely the district grows given its food (see `SiteLifeSeed.food`). */
   private readonly feed: number;
   private readonly around: SiteLifeSeed['around'];
+  /** What is left of the land around (null: none given, so nothing runs out). */
+  readonly land: Land | null;
+  /** The land's livelihood and granary after each year, oldest first. */
+  readonly landYears: { week: number; left: number; store: number }[] = [];
+  /** Whole years nobody has lived here. */
+  private ghostYears = 0;
+  /** Buildings that stood and fell before their plot was settled again (for history). */
+  private readonly past: { built: number; ruined: number }[] = [];
   /** The rung the settlement starts at (from the seed). */
   private readonly ageStart: number;
   /** The week each rung above the start was reached, in order. */
@@ -335,6 +341,8 @@ export class SiteLife {
     this.growable = data.growable ?? false;
     this.maxGrid = data.maxGrid ?? MAX_GRID;
     this.around = data.around;
+    const a = data.around;
+    this.land = a ? new Land({ soil: a.soil, timber: a.timber, stone: a.stone, ore: a.ore ?? 0, fish: a.fish ?? 0, water: a.water ?? 0 }, data.share) : null;
     this.feed = 0.55 + 0.45 * (data.food ?? 1);
     this.occ = new Uint8Array(data.grid.n * data.grid.n);
     this.origin = data.dwellings.map((d) => ({ x: d.x, y: d.y, w: d.w, h: d.h }));
@@ -583,7 +591,14 @@ export class SiteLife {
       const w = this.builtWeek[d]!;
       if (w >= 0 && w <= week && !(this.ruinedWeek[d]! >= 0 && this.ruinedWeek[d]! <= week)) n++;
     }
+    for (const p of this.past) if (p.built <= week && p.ruined > week) n++;
     return n;
+  }
+
+  /** Whether what a kind of workplace draws on is used up. */
+  private spent(kind: string): boolean {
+    const k = WORKS_ON[kind];
+    return k !== undefined && this.land !== null && this.land.rating[k] > 0 && this.land.stock[k] < SPENT;
   }
 
   /** Whether a dwelling stands at the given week. */
@@ -882,11 +897,17 @@ export class SiteLife {
   private appendedKind(week: number, age: number, hungry: boolean): string {
     const land = this.around;
     if (!land) return 'home';
-    const total = land.soil + land.timber + land.stone;
-    if (hungry && land.soil > 0 && roll(this.base, week, 0, 37) < HUNGRY_FARM) return (UNLOCK_AGE.farm ?? 0) <= age ? 'farm' : 'home';
+    // What is left of each, in whole points; ore once mines can be built.
+    const left = (k: Stock, rating: number) => (this.spent(WORKS_OF[k]) ? 0 : Math.ceil(rating * (this.land?.stock[k] ?? 1)));
+    const soil = left('soil', land.soil);
+    const timber = left('timber', land.timber);
+    const stone = left('stone', land.stone);
+    const ore = (UNLOCK_AGE.mine ?? 0) <= age ? left('ore', land.ore ?? 0) : 0;
+    const total = soil + timber + stone + ore;
+    if (hungry && soil > 0 && roll(this.base, week, 0, 37) < HUNGRY_FARM) return (UNLOCK_AGE.farm ?? 0) <= age ? 'farm' : 'home';
     if (total === 0 || roll(this.base, week, 1, 37) >= Math.min(WORK_MAX, WORK_PER_LAND * total)) return 'home';
     let at = roll(this.base, week, 2, 37) * total;
-    const kind = (at -= land.soil) < 0 ? 'farm' : (at -= land.timber) < 0 ? 'mill' : 'quarry';
+    const kind = (at -= soil) < 0 ? 'farm' : (at -= timber) < 0 ? 'mill' : (at -= stone) < 0 ? 'quarry' : 'mine';
     return (UNLOCK_AGE[kind] ?? 0) <= age ? kind : 'home';
   }
 
@@ -1086,6 +1107,7 @@ export class SiteLife {
     const season = seasonOf(base, week);
     this.advanceAge(week);
     const age = this.ageAt(week);
+    if (week % 52 === 0) this.yearlyLand(week);
     // Food: the land feeds a base number plus so many per standing farm, and only as many farms count as the soil around has room
     // for, so a hungry town cannot farm its way to any size.
     let farmed = 0;
@@ -1094,14 +1116,19 @@ export class SiteLife {
     const fed = FOOD_BASE + FARM_FEEDS * Math.min(farmed, farmRoom);
     // Crowding: a district that has outgrown its size (the start, or what it is fed if more) births and receives fewer; one that
     // has shrunk, more. Keeps long runs from running away to the building cap or dying out.
-    const fortune = fortuneOf(base, week);
-    const size = Math.max(this.initial, fed);
-    const crowd = Math.max(0.2, Math.min(1.3, 1 + (size - this.living) / Math.max(1, size))) * fortune * this.feed;
+    const left = this.land?.livelihood() ?? 1;
+    // Below this share of its livelihood a place also loses births and arrivals outright, and deaths rise.
+    const fortune = Math.min(1, left / FORTUNE_HOLDS);
+    const famine = this.land?.famine ?? false;
+    const thriving = left >= EXPANDS_ABOVE;
+    // The land carries fewer as it gives less (worn soil, a fished-out coast, a worked-out seam), so a town settles at a smaller size.
+    const size = Math.max(this.initial, fed) * left;
+    const crowd = Math.max(0.2, Math.min(1.3, 1 + (size - this.living) / Math.max(1, size))) * fortune * this.feed * (famine ? 0.5 : 1);
 
     // Deaths.
     const home: Person[][] = this.kinds.map(() => []);
     for (const p of this.alive) {
-      if (roll(base, week, p.id, 1) < deathChance(ageAt(p, tick)) * frailty(base, p.id) * season.deaths * (2 - fortune)) {
+      if (roll(base, week, p.id, 1) < deathChance(ageAt(p, tick)) * frailty(base, p.id) * season.deaths * (1 + (1 - fortune) / 2) * (famine ? 1.4 : 1)) {
         p.deathTick = tick;
         emit('death', p.residence);
       } else {
@@ -1260,8 +1287,16 @@ export class SiteLife {
       if (pick >= 0) this.builtWeek[pick] = week + 20 + Math.floor(roll(base, week, 1, 27) * 32);
       if (pick >= 0) this.started[pick] = true;
       startedNow = pick >= 0;
+      // Then ground cleared of an old home, before any new ground is taken.
+      for (let d = 0; d < this.kinds.length && pick < 0 && !farmWaits && thriving; d++) {
+        if (this.kinds[d] !== 'home' || this.clearedWeek[d]! < 0 || !this.reclaim(d)) continue;
+        this.builtWeek[d] = week + 20 + Math.floor(roll(base, week, 1, 27) * 32);
+        this.started[d] = true;
+        pick = d;
+        startedNow = true;
+      }
       // No reserve left: a growing town appends a home (and widens its grid if the ground is used up).
-      if (pick < 0 && !farmWaits && !roomy && this.growable) startedNow = this.appendHome(week, age, hungry);
+      if (pick < 0 && !farmWaits && !roomy && thriving && this.growable) startedNow = this.appendHome(week, age, hungry);
     }
 
     // A workplace whose age has come is started now and then, one at a time. A town the land cannot feed starts a farm first;
@@ -1270,7 +1305,7 @@ export class SiteLife {
       let pick = -1;
       for (let d = 0; d < this.builtWeek.length; d++) {
         const unlock = UNLOCK_AGE[this.kinds[d]!] ?? 0;
-        if (this.builtWeek[d] !== -1 || this.started[d] || unlock === 0 || unlock > age) continue;
+        if (this.builtWeek[d] !== -1 || this.started[d] || unlock === 0 || unlock > age || this.spent(this.kinds[d]!)) continue;
         if (pick < 0) pick = d;
         if (!hungry || this.kinds[d] === 'farm') {
           if (hungry) pick = d;
@@ -1294,7 +1329,7 @@ export class SiteLife {
     home.forEach((g, d) => {
       if (!this.isBuilt(d, week) || this.kinds[d] === 'hall') return;
       if (this.kinds[d] === 'home') this.emptyWeeks[d] = g.length === 0 ? this.emptyWeeks[d]! + 1 : 0;
-      const gone = this.kinds[d] === 'home' ? this.emptyWeeks[d]! > 52 * 8 && fortune < 0.5 : g.length === 0 && fortune < 0.15;
+      const gone = this.kinds[d] === 'home' ? this.emptyWeeks[d]! > DERELICT_WEEKS + 52 && (fortune < 0.7 || this.living === 0) : (g.length === 0 && fortune < 0.35) || this.spent(this.kinds[d]!);
       if (gone && roll(base, week, d, 28) < 1 / (52 * 4)) this.ruinedWeek[d] = week;
     });
     if (week % 52 === 0) this.yearlyDecay(week);
@@ -1304,9 +1339,92 @@ export class SiteLife {
     home.forEach((g, d) => {
       if (this.kinds[d] === 'home' && this.isBuilt(d, week) && g.length === 0) vacant.push(d);
     });
-    if (vacant.length > 0 && roll(base, week, 0, 20) < vacant.length * HOUSEHOLD_PER_VACANT_WEEK * crowd) {
+    // A place long empty draws nobody on its own: it waits to be settled again (see resettle).
+    if (vacant.length > 0 && this.ghostYears < FORGOTTEN_YEARS && roll(base, week, 0, 20) < vacant.length * HOUSEHOLD_PER_VACANT_WEEK * crowd) {
       this.arrive(vacant[Math.floor(roll(base, week, 1, 21) * vacant.length)]!, week, tick, emit);
     }
+  }
+
+  /** Once a year: the land is drawn down or grows back, the granary fills or empties, and a long-empty place may be settled again. */
+  private yearlyLand(week: number): void {
+    const land = this.land;
+    if (!land) return;
+    const n = { farm: 0, mill: 0, quarry: 0, mine: 0, dock: 0 };
+    for (let d = 0; d < this.kinds.length; d++) {
+      const k = this.kinds[d] as keyof typeof n;
+      if (k in n && this.isBuilt(d, week)) n[k]++;
+    }
+    const people = this.living;
+    // Nobody left to work anything.
+    const at = people > 0 ? 1 : 0;
+    land.year(
+      { people, start: Math.max(this.initial, FOOD_BASE + FARM_FEEDS * Math.min(n.farm, this.around!.soil)), farms: n.farm * at, mills: n.mill * at, quarries: n.quarry * at, mines: n.mine * at, docks: n.dock * at },
+      // A year of its own on top of a spell of several years: lean spells are what empty the store.
+      0.45 + roll(this.base, week, 0, 60) * 0.5 + roll(this.base, Math.floor(week / (52 * 6)), 0, 63) * 0.6,
+    );
+    this.landYears.push({ week, left: land.livelihood(), store: land.store });
+    this.ghostYears = people === 0 ? this.ghostYears + 1 : 0;
+    // Farms, mills and docks that fell reopen once what they draw on is back (the workplace line below starts them again).
+    if (people > 0 && land.livelihood() >= EXPANDS_ABOVE) {
+      for (let d = 0; d < this.kinds.length; d++) {
+        const k = WORKS_ON[this.kinds[d]!];
+        if ((k === 'soil' || k === 'timber' || k === 'fish') && land.stock[k] >= REOPEN_ABOVE) this.reclaim(d);
+      }
+    }
+    // Worth settling: most of the land is back, or there is ore nobody has dug out.
+    const worth = land.livelihood() >= 0.6 || land.level('ore') >= 1;
+    if (this.ghostYears >= GHOST_YEARS && worth && roll(this.base, week, 0, 61) < RESETTLE_PER_YEAR) this.resettle(week);
+  }
+
+  /** Turn a ruin back into a plot to build on. False if it is no ruin, or its cleared ground has been built on since. */
+  private reclaim(d: number): boolean {
+    if (this.ruinedWeek[d]! < 0) return false;
+    const n = this.grid.n;
+    const o = this.origin[d]!;
+    if (this.clearedWeek[d]! >= 0) {
+      // The whole plot must still be empty; a building without a plot of its own must also keep off held ones.
+      // With no plot of its own it needs what a new building needs: a free ring too, as buildings never touch.
+      const ground = this.plot[d] ?? { x: o.x - 1, y: o.y - 1, w: o.w + 2, h: o.h + 2 };
+      for (let y = Math.max(0, ground.y); y < Math.min(n, ground.y + ground.h); y++) {
+        for (let x = Math.max(0, ground.x); x < Math.min(n, ground.x + ground.w); x++) {
+          if (this.occ[y * n + x] !== 0 || (this.plot[d] === undefined && this.parcel[y * n + x] !== 0)) return false;
+        }
+      }
+    } else for (const c of this.extra[d]!) this.occ[c.y * n + c.x] = 0;
+    this.past.push({ built: this.builtWeek[d]!, ruined: this.ruinedWeek[d]! });
+    this.extra[d] = [];
+    this.area[d] = o.w * o.h;
+    this.paintRect(o);
+    const p = this.plot[d];
+    if (p) for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) this.parcel[y * n + x] = 1;
+    this.ruinedWeek[d] = -1;
+    this.clearedWeek[d] = -1;
+    this.builtWeek[d] = -1;
+    this.started[d] = false;
+    this.emptyWeeks[d] = 0;
+    this.fullWeeks[d] = 0;
+    this.boxedIn[d] = false;
+    this.finish[d] = 0;
+    return true;
+  }
+
+  /**
+   * New settlers in an empty place: every ruin whose ground is still free becomes a plot to build on again, and the first few
+   * homes are started. A building finished this way brings a household, as any other new one does.
+   */
+  private resettle(week: number): void {
+    let homes = 0;
+    for (let d = 0; d < this.kinds.length; d++) this.reclaim(d);
+    // Homes left standing empty come first; new ones only if too few of either are there.
+    for (let d = 0; d < this.kinds.length && homes < RESETTLE_HOMES; d++) {
+      if (this.kinds[d] !== 'home') continue;
+      if (this.builtWeek[d] === -1) {
+        this.builtWeek[d] = week + 20 + Math.floor(roll(this.base, week, d, 62) * 32);
+        this.started[d] = true;
+      }
+      homes++;
+    }
+    this.ghostYears = 0;
   }
 
   /** Once a year: ruins are cleared after a few decades, and streets with nobody near them wear a step (an occupied one is mended). */
@@ -1595,4 +1713,9 @@ export function applyLife(
   }
   const plots = view.plots.map((p) => ({ ...p, x: p.x + ox, y: p.y + oy }));
   return { ...view, w: n, h: n, population: life.living, cells: wornCells(visibleCells(life.layoutCells, dwellings), life.wear, life.layoutCells), dwellings, plots };
+}
+
+/** The share of its land a settlement still had (percent) over time, on the same grid as the other series. */
+export function landSeries(life: SiteLife, points = 96): SeriesPoint[] {
+  return sampleSeries(life.week, (week) => Math.round((life.landYears[Math.floor(week / 52) - 1]?.left ?? 1) * 100), points);
 }

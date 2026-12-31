@@ -133,16 +133,15 @@ progression through ages, all deterministic from the seed. You watch and inspect
       one is started (finished 20 to 51 weeks on, nearest first, a home first) when full homes that cannot grow
       outnumber what is under construction, so a town spreads outward; the dwelling list is fixed at layout, so the supply is
       bounded (at most 170 buildings per district; country plots within 2.2R are cut small and held in reserve). Places can fill
-      every plot, or wither: about a quarter go into decline (fortune halves every 25 to 85 years from year 100 to 700:
-      no arrivals, fewer births), empty homes fall into ruin, and plague years kill a third or more. Left (decline is a
-      stand-in, not yet tied to a depleted resource or a crop failure): a kind chooser by need (shops and works, with the age catalog: a full
+      every plot, or wither as their land wears out (see Resource-driven land use); empty homes fall into ruin, and plague years
+      kill a third or more. Left: a kind chooser by need (shops and works, with the age catalog: a full
       town asks for a shop, not only a home). Run-time growth: `SiteLife` can append homes on open ground and widen the grid by
       6 cells a side up to `MAX_GRID` (160), existing indices and `life.offset` kept; it is on for real towns (`growable`; the live
       view, map and records follow the grown grid). New rings get irregular streets and green patches, a river carries on, and street pieces are joined to the old
       network (bridges only where needed). A town appends homes while no more than 60% of its homes stand empty, onto ground no parcel
       holds, with a door and a footpath to the nearest street; where the land offers soil, timber or stone some are farms, mills
-      and quarries. Births and arrivals are measured against what the farms (as many as the soil has room for) feed, if more than the start. Open: most appended homes still stand empty (60 to 75%, as buildings grow about as fast as people), docks, mines, finite resources, resettling ruins.
-- [ ] **Resource-driven land use:** what a settlement farms or works comes from the planet map cells around it (soil and
+      and quarries. Births and arrivals are measured against what the farms (as many as the soil has room for) feed, if more than the start, and scaled by the livelihood left. Open: most appended homes still stand empty (60 to 75%, as buildings grow about as fast as people) and no dock is ever appended.
+- [~] **Resource-driven land use:** what a settlement farms or works comes from the planet map cells around it (soil and
       water for grain and animals, forest for timber, ore for mines), not a fixed share. Most towns start with farms of
       their own; one becomes a farm town where the farms take over the district, another drops most of its farms because
       it sits in forest and lives off that. A plot's open squares are then industry ground (grain, pasture, trees), not
@@ -160,16 +159,10 @@ progression through ages, all deterministic from the seed. You watch and inspect
       from tick 0 in the planet draw but is unseen and unused until its age. Stocks are finite (ore, coal, oil) or renew
       and can be overused (soil, timber); the draw-down is the only per-settlement state. First step: soil, timber, fresh
       water, fish, stone, with salt as a coast tag; the deposit kinds wait for Ages.
-      Done so far (`core/resources.ts`): per-cell water (fresh/salt by connected size), soil, timber, stone on the planet; towns
-      need water within 5 cells and prefer farmland; the district river chance comes from the fresh water nearby; the site
-      record lists water, soil, timber, stone, fish. Towns get a mill, quarry or dock only where timber, stone or fish are around, farmsteads
-      follow the soil, and a `food` figure (soil, fish, water) scales births, arrivals and new building. Still open: per-settlement
-      draw-down, food as real stock (farm, mine and warehouse kinds are done, see Ages).
-      A town dies when what it lives on is depleted or obsolete (flint, whale oil, a fuel an age moves past); the ruins stay
-      on the map, and when a later age makes something there valuable (ore, silicon, oil) it is resettled: boom, bust,
-      ghost town, boom. So a ruin keeps its plots as reserve, and a district's history has more than one founding.
+      Still open: salt, coal and later deposits; resources made obsolete by an age; borders that move when a neighbor dies (towns
+      simulate alone); trade in what is short; crops and industry ground drawn on the plots; planet layers that follow the tick (they
+      show tick 0); docks appended at run time.
       No town is tagged lucky or unlucky: how it ends comes out of the draw (its land, its stocks, the events it meets).
-      The per-district `fortuneOf` flag in `life.ts` is a stand-in to remove once resources drive decline (food now shapes growth, not decline).
 - [ ] **Founding dates and growth:** every settlement gets a `founded` tick (negative = already existed, so old towns
       are more built-out at tick 0; positive = appears later) and every building a `builtTick` from the town's plan
       order and a growth curve. People only live in buildings that exist, so households found new homes and
