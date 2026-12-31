@@ -3,7 +3,7 @@
 import type { BodyKind } from './types';
 
 /** Land resources shown as planet layers. Water is its own layer (none / fresh / salt). */
-export const LAYERS = ['water', 'soil', 'timber', 'stone'] as const;
+export const LAYERS = ['water', 'soil', 'timber', 'stone', 'ore'] as const;
 export type Layer = (typeof LAYERS)[number];
 
 export const WATER_NONE = 0;
@@ -20,6 +20,8 @@ export interface Resources {
   soil: Uint8Array;
   timber: Uint8Array;
   stone: Uint8Array;
+  /** 0..3: metal ore, in veins in the high ground; nobody can use it before mines. */
+  ore: Uint8Array;
   /** Rivers as flat [x, y, ...] from source to mouth; their cells are in `water` as fresh. */
   rivers: number[][];
 }
@@ -39,9 +41,10 @@ export function buildResources(
   noise: (x: number, y: number) => number,
   grain: (x: number, y: number) => number,
   height?: Float32Array,
+  vein?: (x: number, y: number) => number,
 ): Resources {
   const n = W * H;
-  const out: Resources = { water: new Uint8Array(n), soil: new Uint8Array(n), timber: new Uint8Array(n), stone: new Uint8Array(n), rivers: [] };
+  const out: Resources = { water: new Uint8Array(n), soil: new Uint8Array(n), timber: new Uint8Array(n), stone: new Uint8Array(n), ore: new Uint8Array(n), rivers: [] };
   if (kind === 'gaseous') return out;
 
   // Connected water (cells 0 and 1), four-way: big bodies are salt, small ones fresh.
@@ -84,6 +87,9 @@ export function buildResources(
       out.soil[i] = level(soilK * low * (0.45 + a * 0.9));
       out.timber[i] = level(woodK * (c === 3 ? 1 : c === 4 ? 0.8 : c === 2 ? 0.2 : 0.1) * (0.2 + b * 1.1));
       out.stone[i] = level((c === 4 ? 0.45 : c === 5 ? 0.9 : c === 6 ? 1 : c === 3 ? 0.12 : 0) * (0.35 + b * 1.0));
+      // Veins are patchy: only where the vein field peaks, mostly in hills and mountains (a stand-in for geology).
+      const rock = c === 4 ? 0.8 : c >= 5 ? 1 : c === 3 ? 0.25 : 0.1;
+      if (vein) out.ore[i] = level((vein(x / 5, y / 5) - 0.65) * 6 * rock);
     }
   }
   return out;
@@ -98,6 +104,8 @@ export interface Surroundings {
   stone: number;
   /** Fish live in open water, more in the sea. */
   fish: number;
+  /** By the share of cells that hold any: veins are too patchy for a mean. */
+  ore: number;
 }
 
 const REACH = 5;
@@ -109,6 +117,7 @@ export function surroundings(res: Resources, W: number, H: number, x: number, y:
   let soil = 0;
   let timber = 0;
   let stone = 0;
+  let ore = 0;
   let total = 0;
   for (let dy = -REACH; dy <= REACH; dy++) {
     for (let dx = -REACH; dx <= REACH; dx++) {
@@ -122,6 +131,7 @@ export function surroundings(res: Resources, W: number, H: number, x: number, y:
       soil += res.soil[i]!;
       timber += res.timber[i]!;
       stone += res.stone[i]!;
+      if (res.ore[i]! > 0) ore++;
     }
   }
   const t = Math.max(1, total);
@@ -134,7 +144,26 @@ export function surroundings(res: Resources, W: number, H: number, x: number, y:
     timber: mean(timber),
     stone: mean(stone),
     fish: Math.min(3, share(fresh + salt * 2)),
+    ore: share(ore),
   };
+}
+
+/**
+ * The part of its surroundings a settlement has to itself, 0..1: each cell within reach counts as one over the number of
+ * settlements that reach it. Fixed from the start: a neighbor's end does not hand its share on (a stand-in for a border).
+ */
+export function ownShare(sites: readonly { x: number; y: number }[], W: number, H: number, x: number, y: number): number {
+  let mine = 0;
+  let total = 0;
+  for (let yy = Math.max(0, y - REACH); yy <= Math.min(H - 1, y + REACH); yy++) {
+    for (let xx = Math.max(0, x - REACH); xx <= Math.min(W - 1, x + REACH); xx++) {
+      let claims = 0;
+      for (const s of sites) if (Math.abs(s.x - xx) <= REACH && Math.abs(s.y - yy) <= REACH) claims++;
+      mine += 1 / Math.max(1, claims);
+      total++;
+    }
+  }
+  return mine / Math.max(1, total);
 }
 
 /** Rivers a body of each kind gets (a stand-in): wet worlds many, dry and cold ones a few, rock and gas none. */

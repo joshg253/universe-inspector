@@ -13,16 +13,17 @@ export interface MapHooks {
 }
 
 /** How buildings are colored in a district: by what they are, how old they are, or how full they are. */
-export type Lens = 'kind' | 'age' | 'fill' | 'water' | 'soil' | 'timber' | 'stone';
+export type Lens = 'kind' | 'age' | 'fill' | 'water' | 'soil' | 'timber' | 'stone' | 'ore';
 /** District lenses color buildings; planet lenses color the terrain by what each cell holds. 'kind' is the plain view of both. */
 export const LENSES: Lens[] = ['kind', 'age', 'fill'];
-export const PLANET_LENSES: Lens[] = ['kind', 'water', 'soil', 'timber', 'stone'];
+export const PLANET_LENSES: Lens[] = ['kind', 'water', 'soil', 'timber', 'stone', 'ore'];
 /** none .. plentiful, per layer (water: none, fresh, salt). */
-const LAYER_RAMPS: Record<'water' | 'soil' | 'timber' | 'stone', string[]> = {
+const LAYER_RAMPS: Record<'water' | 'soil' | 'timber' | 'stone' | 'ore', string[]> = {
   water: ['#3a3a3a', '#46b6e8', '#1d4f9c'],
   soil: ['#3a3a3a', '#a89060', '#8a6a34', '#5e3f18'],
   timber: ['#3a3a3a', '#a8c070', '#5f9a3c', '#2a6a22'],
   stone: ['#3a3a3a', '#b8b8b8', '#8a8a8a', '#5a5a64'],
+  ore: ['#3a3a3a', '#d8a070', '#c06a30', '#8a3a10'],
 };
 const RATING_IDS = ['none', 'scarce', 'fair', 'plentiful'];
 
@@ -409,7 +410,7 @@ export class MapCanvas {
         const a = s.around;
         const water = a.fresh > 0 && a.salt > 0 ? 'both' : a.fresh > 0 ? 'fresh' : 'salt';
         lines.push(`${t('field.water')}: ${t('water.' + water)}`);
-        for (const k of ['soil', 'timber', 'stone', 'fish'] as const) lines.push(`${t('field.' + k)}: ${t('rating.' + RATING_IDS[a[k]])}`);
+        for (const k of ['soil', 'timber', 'stone', 'ore', 'fish'] as const) lines.push(`${t('field.' + k)}: ${t('rating.' + RATING_IDS[a[k]])}`);
       }
     }
     if (!path && v?.level === 'body' && v.kind !== 'gaseous') {
@@ -422,7 +423,7 @@ export class MapCanvas {
         lines.push(t('terrain.' + v.cells[i]));
         const water = v.layers.water[i]!;
         if (water > 0) lines.push(t('field.water') + ': ' + t(water === 1 ? 'water.fresh' : 'water.salt'));
-        for (const k of ['soil', 'timber', 'stone'] as const) {
+        for (const k of ['soil', 'timber', 'stone', 'ore'] as const) {
           const n = v.layers[k][i]!;
           if (n > 0) lines.push(t('field.' + k) + ': ' + t('rating.' + RATING_IDS[n]));
         }
@@ -520,10 +521,10 @@ export class MapCanvas {
   }
 
   /** The resource layer the planet map shows, if a planet lens is chosen. */
-  private planetLayer(v: View): { id: 'water' | 'soil' | 'timber' | 'stone'; data: Uint8Array } | null {
+  private planetLayer(v: View): { id: 'water' | 'soil' | 'timber' | 'stone' | 'ore'; data: Uint8Array } | null {
     if (v.level !== 'body' || v.kind === 'gaseous') return null;
     const id = this.lens;
-    return id === 'water' || id === 'soil' || id === 'timber' || id === 'stone' ? { id, data: v.layers[id] } : null;
+    return id === 'water' || id === 'soil' || id === 'timber' || id === 'stone' || id === 'ore' ? { id, data: v.layers[id] } : null;
   }
 
   /** Call after the pack changes so palette colors are rebuilt. */

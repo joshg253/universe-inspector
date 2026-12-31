@@ -5,8 +5,9 @@ import { rngFor, makeNoise } from './rng';
 import { parsePath } from './path';
 import { layoutTown } from './town';
 import { seaLanes, type FishingGround, type SeaRoute } from './sea';
-import { appeal, buildResources, canFound, foodSupply, riverChance, surroundings, WATER_SALT, type Resources, type Surroundings } from './resources';
-import { SiteLife, ageAt, applyLife, capacityOf, districtSeries, livingSeries, meanAgeSeries, visibleCells, type Person, type SiteLifeSeed } from './life';
+import { appeal, buildResources, canFound, foodSupply, ownShare, riverChance, surroundings, WATER_SALT, type Resources, type Surroundings } from './resources';
+import { SPENT, STOCKS, type Stock } from './land';
+import { SiteLife, ageAt, applyLife, capacityOf, districtSeries, landSeries, livingSeries, meanAgeSeries, visibleCells, type Person, type SiteLifeSeed } from './life';
 import type { DeltaStore } from './deltas';
 import type {
   AnomalySummary,
@@ -293,7 +294,8 @@ function bodyCore(seed: string, si: number, bi: number): BodyCore {
 
     const rn = makeNoise(rngFor(seed, meta.path, 'resources').u32());
     const gn = makeNoise(rngFor(seed, meta.path, 'grain').u32());
-    const res = buildResources(cells, W, H, meta.kind, rn.noise, gn.noise, height);
+    const on = makeNoise(rngFor(seed, meta.path, 'ore').u32());
+    const res = buildResources(cells, W, H, meta.kind, rn.noise, gn.noise, height, on.noise);
 
     const sites: Base<SiteSummary>[] = [];
     const sr = rngFor(seed, meta.path, 'sites');
@@ -460,7 +462,7 @@ export function genBody(seed: string, si: number, bi: number, deltas: DeltaStore
     w: BODY_W,
     h: BODY_H,
     cells: core.cells,
-    layers: { water: core.res.water, soil: core.res.soil, timber: core.res.timber, stone: core.res.stone },
+    layers: { water: core.res.water, soil: core.res.soil, timber: core.res.timber, stone: core.res.stone, ore: core.res.ore },
     dayLength: core.meta.dayLength,
     sites: core.sites.map((s) => ({
       ...s,
@@ -655,7 +657,8 @@ export function siteLifeSeed(seed: string, si: number, bi: number, ti: number): 
     })),
     grid: { n: SITE_N, cells: sc.cells },
     food: foodSupply(sc.around),
-    around: { soil: sc.around.soil, timber: sc.around.timber, stone: sc.around.stone },
+    around: { soil: sc.around.soil, timber: sc.around.timber, stone: sc.around.stone, ore: sc.around.ore, fish: sc.around.fish, water: Math.max(sc.around.fresh, sc.around.salt * 0.6) },
+    share: ownShare(sc.body.sites, BODY_W, BODY_H, sc.site.x, sc.site.y),
     growable: true,
   };
 }
@@ -664,6 +667,12 @@ const tick0Cache = new Map<string, SiteLife>();
 /** The district as it is at tick 0, for records shown without a running district. Never advanced. */
 function tick0Life(seed: string, si: number, bi: number, ti: number): SiteLife {
   return memo(tick0Cache, `${seed}|${si}|${bi}|${ti}`, 16, () => new SiteLife(seed, siteLifeSeed(seed, si, bi, ti)));
+}
+
+/** A resource's rating as it stands: the starting one, scaled by what is left (rounded up while any is worth working). */
+function ratingNow(life: SiteLife | null, k: Stock, rating: number): number {
+  const left = life?.land?.stock[k] ?? 1;
+  return left < SPENT ? 0 : Math.ceil(rating * left);
 }
 
 /** Time-dependent state a record can reflect. Without it, records show the world at tick 0. */
@@ -750,6 +759,7 @@ export function genRecord(seed: string, path: string, deltas: DeltaStore, live?:
       const dw = life ? districtSeries(life, 'dwellings') : [];
       const births = life ? districtSeries(life, 'births') : [];
       const deaths = life ? districtSeries(life, 'deaths') : [];
+      const land = life?.land ? landSeries(life) : [];
       const standing = life
         ? Array.from({ length: life.dwellingCount }, (_, i) => i).filter((i) => life.isBuilt(i)).length
         : sc.dwellings.filter((d) => d.builtWeek === 0).length;
@@ -764,10 +774,13 @@ export function genRecord(seed: string, path: string, deltas: DeltaStore, live?:
           { label: 'size', value: sc.site.size, vocab: 'size' },
           { label: 'layout', value: sc.style, vocab: 'layout' },
           { label: 'water', value: sc.around.fresh > 0 && sc.around.salt > 0 ? 'both' : sc.around.fresh > 0 ? 'fresh' : sc.around.salt > 0 ? 'salt' : 'none', vocab: 'water' },
-          { label: 'soil', value: RATING[sc.around.soil]!, vocab: 'rating' },
-          { label: 'timber', value: RATING[sc.around.timber]!, vocab: 'rating' },
-          { label: 'stone', value: RATING[sc.around.stone]!, vocab: 'rating' },
-          { label: 'fish', value: RATING[sc.around.fish]!, vocab: 'rating' },
+          ...STOCKS.map((k): RecordField => ({ label: k, value: RATING[ratingNow(life, k, sc.around[k])]!, vocab: 'rating' })),
+          ...(life?.land
+            ? [
+                withRange(num('land', Math.round(life.land.livelihood() * 100)), land),
+                num('stores', Math.round(life.land.store * 10) / 10),
+              ]
+            : []),
           { label: 'era', value: AGE_IDS[(life ?? tick0Life(seed, si, bi, ti)).ageAt(life ? life.week : 0)]!, vocab: 'era' },
           withRange(num('population', life ? life.living : sc.population), pop),
           withRange(num('dwellings', standing), dw),
@@ -784,6 +797,7 @@ export function genRecord(seed: string, path: string, deltas: DeltaStore, live?:
           ? [
               { label: 'population', points: pop, overlay: { label: 'mean_age', points: meanAgeSeries(life) } },
               { label: 'dwellings', points: dw },
+              { label: 'land', points: land },
               { label: 'births', points: births, perYear: true },
               { label: 'deaths', points: deaths, perYear: true },
             ]
@@ -797,7 +811,8 @@ export function genRecord(seed: string, path: string, deltas: DeltaStore, live?:
       if (!d) throw new Error(`No dwelling ${last.i}`);
       const r = rngFor(seed, d.path, 'record');
       const condition = r.int(20, 100);
-      const rich = d.kind === 'mill' ? sc.around.timber : d.kind === 'quarry' ? sc.around.stone : d.kind === 'dock' ? sc.around.fish : d.kind === 'farm' ? sc.around.soil : d.kind === 'mine' ? sc.around.stone : 3; // a workplace yields what the land gives it
+      const draws = ({ mill: 'timber', quarry: 'stone', dock: 'fish', farm: 'soil', mine: 'ore' } as const)[d.kind as 'mill'];
+      const rich = draws ? ratingNow(L, draws, sc.around[draws]) : 3; // a workplace yields what the land still gives it
       const output = Math.round(r.range(0, 100) * (d.kind === 'shop' ? 0.7 : d.kind === 'home' || d.kind === 'hall' ? 0.3 : 0.4 + 0.6 * (rich / 3)));
       const life = live?.life ?? null;
       const T = life ? live!.tick : 0;
