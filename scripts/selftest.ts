@@ -812,8 +812,8 @@ assert.equal(viewLevel('s1/b2'), 'body');
         let peak = 0;
         let emptied = false;
         for (let y = 100; y <= 1000; y += 100) {
-          l.advanceTo(52 * y);
-          emptied ||= l.living === 0;
+          // Year by year: a town can empty and be settled again between two centuries.
+          for (let q = y - 99; q <= y; q++) (l.advanceTo(52 * q), (emptied ||= l.living === 0));
           peak = Math.max(peak, Array.from({ length: l.dwellingCount }, (_, i) => i).filter((i) => l.isBuilt(i)).length);
           Array.from({ length: l.dwellingCount }, (_, i) => i).forEach((i) => {
             if (!l.isBuilt(i)) assert.equal(l.residents(i).length, 0, 'nobody lives in a ruin');

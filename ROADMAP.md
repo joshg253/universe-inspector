@@ -159,12 +159,9 @@ progression through ages, all deterministic from the seed. You watch and inspect
       from tick 0 in the planet draw but is unseen and unused until its age. Stocks are finite (ore, coal, oil) or renew
       and can be overused (soil, timber); the draw-down is the only per-settlement state. First step: soil, timber, fresh
       water, fish, stone, with salt as a coast tag; the deposit kinds wait for Ages.
-      Done so far (`core/resources.ts`, `core/land.ts`): per-cell water, soil, timber, stone and ore; workplaces only where their
-      resource is; each town draws its stocks down (soil, timber and fish renew, stone and ore do not), shares ground with near
-      neighbors, stores food, declines as the land gives less, and is resettled. Still open: salt, coal and later deposits;
-      resources made obsolete by an age; borders that move when a neighbor dies (towns simulate alone); trade in what is short;
-      crops and industry ground drawn on the plots; the planet layers still show tick 0; a spent mill or dock is not reopened when its
-      timber or fish grow back (only homes are rebuilt, and no dock is ever appended).
+      Still open: salt, coal and later deposits; resources made obsolete by an age; borders that move when a neighbor dies (towns
+      simulate alone); trade in what is short; crops and industry ground drawn on the plots; planet layers that follow the tick (they
+      show tick 0); docks appended at run time.
       No town is tagged lucky or unlucky: how it ends comes out of the draw (its land, its stocks, the events it meets).
 - [ ] **Founding dates and growth:** every settlement gets a `founded` tick (negative = already existed, so old towns
       are more built-out at tick 0; positive = appears later) and every building a `builtTick` from the town's plan

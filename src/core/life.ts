@@ -225,6 +225,8 @@ const RESETTLE_HOMES = 4;
 const FORTUNE_HOLDS = 0.7;
 /** A town takes new ground, or rebuilds old, only while this share of its livelihood is left. */
 const EXPANDS_ABOVE = 0.7;
+/** A workplace on soil, timber or fish reopens once this share of it is back. */
+const REOPEN_ABOVE = 0.5;
 const WORKS_OF: Record<Stock, string> = { soil: 'farm', timber: 'mill', stone: 'quarry', ore: 'mine', fish: 'dock' };
 
 export interface SiteLifeSeed {
@@ -1362,6 +1364,13 @@ export class SiteLife {
     );
     this.landYears.push({ week, left: land.livelihood(), store: land.store });
     this.ghostYears = people === 0 ? this.ghostYears + 1 : 0;
+    // Farms, mills and docks that fell reopen once what they draw on is back (the workplace line below starts them again).
+    if (people > 0 && land.livelihood() >= EXPANDS_ABOVE) {
+      for (let d = 0; d < this.kinds.length; d++) {
+        const k = WORKS_ON[this.kinds[d]!];
+        if ((k === 'soil' || k === 'timber' || k === 'fish') && land.stock[k] >= REOPEN_ABOVE) this.reclaim(d);
+      }
+    }
     // Worth settling: most of the land is back, or there is ore nobody has dug out.
     const worth = land.livelihood() >= 0.6 || land.level('ore') >= 1;
     if (this.ghostYears >= GHOST_YEARS && worth && roll(this.base, week, 0, 61) < RESETTLE_PER_YEAR) this.resettle(week);

@@ -214,3 +214,41 @@ console.log('ore and shares ok');
   }
 }
 console.log('review ok');
+
+// Ruined farms, mills and docks reopen once what they draw on is back; quarries and mines never do.
+{
+  const kinds = ['farm', 'mill', 'dock', 'quarry', 'mine'];
+  const l = new SiteLife('reopen', {
+    path: 's0/b0/t0',
+    dwellings: [
+      { path: 'd0', kind: 'home', residents: 4, x: 1, y: 1, w: 2, h: 2 },
+      ...kinds.map((kind, i) => ({ path: `d${i + 1}`, kind, residents: 0, x: 1 + 3 * i, y: 5, w: 2, h: 2 })),
+    ],
+    grid: { n: 18, cells: new Uint8Array(18 * 18) },
+    around: { soil: 3, timber: 3, stone: 3, ore: 3, fish: 3, water: 3 },
+  });
+  const raw = l as unknown as { ruinedWeek: number[]; builtWeek: number[] };
+  for (let d = 1; d <= 5; d++) raw.ruinedWeek[d] = 1;
+  l.advanceTo(52);
+  assert.deepEqual([1, 2, 3, 4, 5].map((d) => l.isRuin(d)), [false, false, false, true, true]);
+
+  // The land graph follows the recorded years, not just the last one.
+  const old = new SiteLife('history', {
+    path: 's0/b0/t0',
+    dwellings: [{ path: 'd0', kind: 'home', residents: 8, x: 1, y: 1, w: 4, h: 4 }],
+    grid: { n: 8, cells: new Uint8Array(64) },
+    around: { soil: 1, timber: 0, stone: 0 },
+    share: 0.1,
+  });
+  old.advanceTo(52 * 400);
+  const points = landSeries(old);
+  // Inner points average the stretch they close, so each lies within what was recorded over it.
+  const at = (week: number) => Math.round((old.landYears.filter((y) => y.week <= week).pop()?.left ?? 1) * 100);
+  points.forEach((p, i) => {
+    const from = i === 0 ? 0 : points[i - 1]!.t / 168;
+    const seen = Array.from({ length: p.t / 168 - from + 1 }, (_, k) => at(from + k));
+    assert.ok(p.v >= Math.min(...seen) && p.v <= Math.max(...seen), `land left at tick ${p.t}: ${p.v}`);
+  });
+  assert.ok(new Set(points.map((p) => p.v)).size > 2, 'and it changed on the way');
+}
+console.log('reopen ok');
