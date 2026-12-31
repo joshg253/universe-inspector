@@ -35,7 +35,7 @@ Roadmap Inbox when the user mentions them.
 - Run everything through `scripts/run.cmd` (Windows) or `scripts/run.sh`, which use the repo-local Node in
   `.node/` (made by `scripts/setup.*`). Don't rely on or install a system Node. `.nvmrc` holds the exact
   version and is the single source of truth; `.devcontainer/` must follow its major.
-- Node is pinned to the current LTS line (24, `.nvmrc` + `engines`). Dependencies are exact versions
+- Node is pinned to the current LTS line (26, `.nvmrc` + `engines`). Dependencies are exact versions
   (`.npmrc` has `save-exact`); `@types/node` tracks the Node major, not latest.
 
 ## Git and commits

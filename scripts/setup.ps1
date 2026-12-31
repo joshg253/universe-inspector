@@ -24,3 +24,4 @@ if (-not (Test-Path (Join-Path $nodeDir 'node.exe'))) {
 }
 
 & (Join-Path $PSScriptRoot 'run.ps1') npm ci
+exit $LASTEXITCODE
