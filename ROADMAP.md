@@ -139,8 +139,11 @@ progression through ages, all deterministic from the seed. You watch and inspect
       6 cells a side up to `MAX_GRID` (160), existing indices and `life.offset` kept; it is on for real towns (`growable`; the live
       view, map and records follow the grown grid). New rings get irregular streets and green patches, a river carries on, and street pieces are joined to the old
       network (bridges only where needed). A town appends homes while no more than 60% of its homes stand empty, onto ground no parcel
-      holds, with a door and a footpath to the nearest street; where the land offers soil, timber or stone some are farms, mills
-      and quarries. Births and arrivals are measured against what the farms (as many as the soil has room for) feed, if more than the start, and scaled by the livelihood left. Open: most appended homes still stand empty (60 to 75%, as buildings grow about as fast as people) and no dock is ever appended.
+      holds, with a door and a footpath to the nearest street; where the land offers soil, timber, stone, ore or fish some are farms, mills,
+      quarries, mines and docks. Births and arrivals are measured against what the farms (as many as the soil has room for) feed, if more
+      than the start, and scaled by the livelihood left. Open: most appended homes still stand empty (60 to 75%, as buildings grow about as
+      fast as people; measured before docks were appended). Appended workplaces have no count limit, so docks and mines pile up far past
+      what the land model counts (rating + 1).
 - [~] **Resource-driven land use:** what a settlement farms or works comes from the planet map cells around it (soil and
       water for grain and animals, forest for timber, ore for mines), not a fixed share. Most towns start with farms of
       their own; one becomes a farm town where the farms take over the district, another drops most of its farms because
@@ -161,7 +164,7 @@ progression through ages, all deterministic from the seed. You watch and inspect
       water, fish, stone, with salt as a coast tag; the deposit kinds wait for Ages.
       Still open: salt, coal and later deposits; resources made obsolete by an age; borders that move when a neighbor dies (towns
       simulate alone); trade in what is short; planet layers that follow the tick (they
-      show tick 0); docks appended at run time.
+      show tick 0).
       No town is tagged lucky or unlucky: how it ends comes out of the draw (its land, its stocks, the events it meets).
 - [ ] **Founding dates and growth:** every settlement gets a `founded` tick (negative = already existed, so old towns
       are more built-out at tick 0; positive = appears later) and every building a `builtTick` from the town's plan

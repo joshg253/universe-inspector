@@ -74,7 +74,7 @@ const FOUND_MAX_AGE = 35;
 const HOUSEHOLD_PER_VACANT_WEEK = 0.012 / 52;
 /** Chance per week, for each full home that cannot grow, that a reserve plot is started. */
 const BUILD_PER_PRESSED_WEEK = 0.3 / 52;
-const WORK_PER_LAND = 0.05; // chance an appended building is a workplace, per point left of the land's soil + timber + stone + ore (0..12), at most WORK_MAX
+const WORK_PER_LAND = 0.05; // chance an appended building is a workplace, per point left of the land's soil + timber + stone + ore + fish (0..15), at most WORK_MAX
 const WORK_MAX = 0.35;
 const HUNGRY_FARM = 0.7; // a hungry town on farmland makes its next appended building a farm this often
 
@@ -887,7 +887,8 @@ export class SiteLife {
 
   /**
    * Start a new building on open ground (growing the grid if there is none), finished some weeks on. Mostly a home; where the land offers
-   * soil, timber or stone, sometimes a farm, mill or quarry (a hungry town on farmland leans to a farm). Returns whether one was started.
+   * soil, timber, stone, ore or fish, sometimes a farm, mill, quarry, mine or dock (a hungry town on farmland leans to a farm). Returns
+   * whether one was started.
    */
   private appendHome(week: number, age: number, hungry: boolean): boolean {
     const w = roll(this.base, week, 0, 31) < 0.5 ? 2 : 3;
@@ -951,17 +952,18 @@ export class SiteLife {
   private appendedKind(week: number, age: number, hungry: boolean): string {
     const land = this.around;
     if (!land) return 'home';
-    // What is left of each, in whole points; ore once mines can be built.
+    // What is left of each, in whole points; ore and fish once mines and docks can be built.
     const left = (k: Stock, rating: number) => (this.spent(WORKS_OF[k]) ? 0 : Math.ceil(rating * (this.land?.stock[k] ?? 1)));
     const soil = left('soil', land.soil);
     const timber = left('timber', land.timber);
     const stone = left('stone', land.stone);
     const ore = (UNLOCK_AGE.mine ?? 0) <= age ? left('ore', land.ore ?? 0) : 0;
-    const total = soil + timber + stone + ore;
+    const fish = (UNLOCK_AGE.dock ?? 0) <= age ? left('fish', land.fish ?? 0) : 0;
+    const total = soil + timber + stone + ore + fish;
     if (hungry && soil > 0 && roll(this.base, week, 0, 37) < HUNGRY_FARM) return (UNLOCK_AGE.farm ?? 0) <= age ? 'farm' : 'home';
     if (total === 0 || roll(this.base, week, 1, 37) >= Math.min(WORK_MAX, WORK_PER_LAND * total)) return 'home';
     let at = roll(this.base, week, 2, 37) * total;
-    const kind = (at -= soil) < 0 ? 'farm' : (at -= timber) < 0 ? 'mill' : (at -= stone) < 0 ? 'quarry' : 'mine';
+    const kind = (at -= soil) < 0 ? 'farm' : (at -= timber) < 0 ? 'mill' : (at -= stone) < 0 ? 'quarry' : (at -= ore) < 0 ? 'mine' : 'dock';
     return (UNLOCK_AGE[kind] ?? 0) <= age ? kind : 'home';
   }
 
