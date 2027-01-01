@@ -625,7 +625,7 @@ export class MapCanvas {
     const s = this.scale;
     for (const p of v.plots) {
       const own = p.dwelling >= 0 ? v.dwellings[p.dwelling] : undefined;
-      const land = own && landUse(own, p.farm, v.population > 0);
+      const land = own && landUse(own, { farmstead: p.farm, peopled: v.population > 0 });
       if (!land) continue;
       const [base, mark] = this.pack.palette.land[land.fallow ? 'fallow' : land.use];
       for (let y = p.y; y < p.y + p.h; y++) {
@@ -966,7 +966,7 @@ export class MapCanvas {
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 1;
-      const worked = v.plots.filter((q) => q.dwelling >= 0 && landUse(v.dwellings[q.dwelling]!, q.farm));
+      const worked = v.plots.filter((q) => q.dwelling >= 0 && landUse(v.dwellings[q.dwelling]!, { farmstead: q.farm }));
       for (const p of v.plots) {
         const own = p.dwelling >= 0 ? v.dwellings[p.dwelling] : undefined;
         if (own && !own.built && own.builtWeek < 0) continue; // held in reserve: no plot until it is wanted

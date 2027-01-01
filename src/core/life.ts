@@ -240,7 +240,7 @@ const PLOT_REACH = 3;
  * or ruined or nobody lives in the town (`peopled`), and is bare before it is built and once it is cleared. `farmstead`: a home out
  * in the country that works its plot.
  */
-export function landUse(d: { kind: string; built: boolean; decay?: 'derelict' | 'ruin' | 'cleared' }, farmstead = false, peopled = true): { use: LandUse; fallow: boolean } | null {
+export function landUse(d: { kind: string; built: boolean; decay?: 'derelict' | 'ruin' | 'cleared' }, { farmstead = false, peopled = true }: { farmstead?: boolean; peopled?: boolean } = {}): { use: LandUse; fallow: boolean } | null {
   const use = farmstead && d.kind === 'home' ? 'field' : LAND_USE[d.kind];
   if (!use || d.decay === 'cleared' || (!d.built && d.decay !== 'ruin')) return null;
   return { use, fallow: !peopled || d.decay !== undefined };

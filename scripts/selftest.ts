@@ -1615,7 +1615,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
 // Industry ground: what a plot shows follows its building, and lies fallow once that is derelict or ruined.
 {
   assert.deepEqual(landUse({ kind: 'farm', built: true }), { use: 'field', fallow: false });
-  assert.deepEqual(landUse({ kind: 'home', built: true }, true), { use: 'field', fallow: false }, 'a farmstead works its plot');
+  assert.deepEqual(landUse({ kind: 'home', built: true }, { farmstead: true }), { use: 'field', fallow: false }, 'a farmstead works its plot');
   assert.equal(landUse({ kind: 'home', built: true }), null);
   assert.deepEqual(landUse({ kind: 'mill', built: true }), { use: 'wood', fallow: false });
   for (const kind of ['quarry', 'mine'] as const) assert.deepEqual(landUse({ kind, built: true }), { use: 'diggings', fallow: false });
@@ -1669,7 +1669,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
 }
 
 // Nobody left in the town: nothing is worked.
-assert.deepEqual(landUse({ kind: 'farm', built: true }, false, false), { use: 'field', fallow: true });
+assert.deepEqual(landUse({ kind: 'farm', built: true }, { peopled: false }), { use: 'field', fallow: true });
 
 // A workplace that is ruined, cleared and rebuilt still touches nothing, and cleared ground another building has since taken is not given back.
 {
@@ -1704,7 +1704,9 @@ assert.deepEqual(landUse({ kind: 'farm', built: true }, false, false), { use: 'f
   held.ruinedWeek[0] = 1;
   held.clearedWeek[0] = 2;
   for (const k of [15, 16, 29, 30]) held.occ[k] = 0; // d0's footprint (1,1)-(2,2) on a 14 grid
-  assert.equal(held.reclaim(0), false, 'its parcel is still held by another');
+  held.parcel.fill(0); // clearing freed its own ground
+  held.parcel[0] = 1; // and another building has since taken a corner of it, without standing on it
+  assert.equal(held.reclaim(0), false, 'its ground is held by another');
   held.parcel.fill(0);
   assert.equal(held.reclaim(0), true);
 }
