@@ -1295,9 +1295,9 @@ assert.equal(viewLevel('s1/b2'), 'body');
   assert.ok(grown > 0 && grown < homes * 0.15, `few homes grow: ${grown}/${homes}`);
 }
 
-// Appended buildings come from the land: soil gives farms, timber mills, stone quarries; with nothing around they are homes.
+// Appended buildings come from the land: soil gives farms, timber mills, stone quarries, fish docks; with nothing around they are homes.
 {
-  const packed = (around?: { soil: number; timber: number; stone: number }): SiteLifeSeed => ({
+  const packed = (around?: SiteLifeSeed['around']): SiteLifeSeed => ({
     path: 's0/b0/t0',
     dwellings: Array.from({ length: 9 }, (_, i) => ({ path: `d${i}`, kind: 'home', residents: 4, x: 1 + 4 * (i % 3), y: 1 + 4 * Math.floor(i / 3), w: 2, h: 2, plot: { x: 4 * (i % 3), y: 4 * Math.floor(i / 3), w: 4, h: 4 } })),
     grid: { n: 14, cells: new Uint8Array(14 * 14) },
@@ -1340,10 +1340,10 @@ assert.equal(viewLevel('s1/b2'), 'body');
     assert.ok(rich > poor * 1.15, `richer soil (3, the most real data gives) feeds more people: ${poor} against ${rich}`);
   }
   {
-    const pick = (hungry: boolean, land: { soil: number; timber: number; stone: number }) => {
+    const pick = (hungry: boolean, land: SiteLifeSeed['around'], age = 3) => {
       const l = new SiteLife('split', packed(land)) as unknown as { appendedKind(week: number, age: number, hungry: boolean): string };
       const n: Record<string, number> = {};
-      for (let w = 0; w < 4000; w++) n[l.appendedKind(w, 3, hungry)] = (n[l.appendedKind(w, 3, hungry)] ?? 0) + 1;
+      for (let w = 0; w < 4000; w++) n[l.appendedKind(w, age, hungry)] = (n[l.appendedKind(w, age, hungry)] ?? 0) + 1;
       return n;
     };
     for (const hungry of [false, true]) {
@@ -1353,10 +1353,23 @@ assert.equal(viewLevel('s1/b2'), 'body');
     const n = pick(true, { soil: 3, timber: 0, stone: 2 });
     assert.ok((n.farm ?? 0) > (n.quarry ?? 0) && (n.quarry ?? 0) > 50, `a hungry town still builds quarries: ${JSON.stringify(n)}`);
     assert.equal(pick(false, { soil: 3, timber: 3, stone: 3 }).home! > 0, true);
+    const coast = { soil: 1, timber: 1, stone: 1, fish: 3 };
+    assert.ok((pick(false, coast).dock ?? 0) > 50, `a fishing coast gives docks: ${JSON.stringify(pick(false, coast))}`);
+    assert.deepEqual(pick(false, coast, 1), pick(false, { ...coast, fish: 0 }, 1), 'before the dock age fish changes nothing');
+    assert.ok((pick(false, coast, 2).dock ?? 0) > 50, 'docks from their age');
+    assert.equal(pick(false, { ...coast, fish: 0 }).dock, undefined, 'no fish, no dock');
   }
   assert.ok(!seen.has('mill'), 'no timber, no mill');
   assert.ok(seen.has('farm') && seen.has('quarry'), `farms and quarries come from soil and stone: ${[...seen]}`);
   assert.ok(work > 0 && work < appended * 0.5, `workplaces are a minority of what is appended: ${work}/${appended}`);
+  {
+    // A real coastal town ends up with docks it appended while running.
+    const sd = siteLifeSeed('one', 0, 0, 1);
+    const l = new SiteLife('one', sd);
+    l.advanceTo(52 * 800);
+    const docks = Array.from({ length: l.dwellingCount - sd.dwellings.length }, (_, i) => l.kindOf(sd.dwellings.length + i)).filter((k) => k === 'dock');
+    assert.ok(docks.length > 0, 'a coastal town appends docks');
+  }
 }
 
 // Decay: an empty building goes derelict, then ruin, then is cleared (its ground freed); a street nobody lives near wears
