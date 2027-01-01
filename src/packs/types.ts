@@ -1,3 +1,4 @@
+import type { LandUse } from '../core/life';
 import type { BodyKind, DwellingKind, FeatureId, NameKind, StarClass } from '../core/types';
 
 export interface Palette {
@@ -11,6 +12,8 @@ export interface Palette {
   green: string;
   plaza: string;
   water: string;
+  /** Industry ground per use: its base color and the color of the marks on it; `fallow` is the base once nobody works it. */
+  land: Record<LandUse, [string, string]> & { fallow: [string, string] };
   dwelling: Record<DwellingKind, string>;
   mark: { site: string; anomaly: string; selected: string; settled: string };
 }

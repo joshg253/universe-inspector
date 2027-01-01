@@ -50,6 +50,10 @@ export const BASE_WORDS: Record<string, string> = {
   'legend.plaza': 'Plaza',
   'legend.water': 'Water',
   'legend.green': 'Green',
+  'legend.field': 'Field',
+  'legend.wood': 'Woodlot',
+  'legend.diggings': 'Diggings',
+  'legend.fallow': 'Fallow',
 
   'star.dim': 'Dim star',
   'star.mid': 'Mid star',

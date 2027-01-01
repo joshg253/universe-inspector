@@ -229,6 +229,23 @@ const EXPANDS_ABOVE = 0.7;
 const REOPEN_ABOVE = 0.5;
 const WORKS_OF: Record<Stock, string> = { soil: 'farm', timber: 'mill', stone: 'quarry', ore: 'mine', fish: 'dock' };
 
+/** What the ground around a building is used for: grain and pasture, trees and stumps, or pits and spoil. */
+export type LandUse = 'field' | 'wood' | 'diggings';
+const LAND_USE: Record<string, LandUse> = { farm: 'field', mill: 'wood', quarry: 'diggings', mine: 'diggings' };
+/** How far an appended workplace's plot reaches past the building on each side, at most (a stand-in). */
+const PLOT_REACH = 3;
+
+/**
+ * What a building's plot shows (null: nothing, a yard). It follows what the building is now, lies fallow while that is derelict
+ * or ruined or nobody lives in the town (`peopled`), and is bare before it is built and once it is cleared. `farmstead`: a home out
+ * in the country that works its plot.
+ */
+export function landUse(d: { kind: string; built: boolean; decay?: 'derelict' | 'ruin' | 'cleared' }, { farmstead = false, peopled = true }: { farmstead?: boolean; peopled?: boolean } = {}): { use: LandUse; fallow: boolean } | null {
+  const use = farmstead && d.kind === 'home' ? 'field' : LAND_USE[d.kind];
+  if (!use || d.decay === 'cleared' || (!d.built && d.decay !== 'ruin')) return null;
+  return { use, fallow: !peopled || d.decay !== undefined };
+}
+
 export interface SiteLifeSeed {
   path: string;
   /** `residents` is how many people live there at tick 0; who they are and how they are related comes from the model. */
@@ -288,6 +305,8 @@ export class SiteLife {
   /** The week each rung above the start was reached, in order. */
   private readonly ageWeeks: number[] = [];
   private readonly kinds: string[];
+  /** Dwellings the layout gave; later indices were appended. */
+  private readonly seeded: number;
   /** The people alive now, in id order. The fold walks this instead of everyone who ever lived, so a long run costs
    *  time in proportion to the living, not to the dead that pile up. */
   private alive: Person[] = [];
@@ -334,6 +353,7 @@ export class SiteLife {
   constructor(seed: string, data: SiteLifeSeed) {
     this.base = hash32(`${seed}|${data.path}|life`);
     this.kinds = data.dwellings.map((d) => d.kind);
+    this.seeded = data.dwellings.length;
     this.byOrigin = data.dwellings.map(() => []);
     this.extra = data.dwellings.map(() => []);
     this.area = data.dwellings.map((d) => d.w * d.h);
@@ -891,7 +911,41 @@ export class SiteLife {
     this.finish.push(0);
     this.paintRect({ x: at.x, y: at.y, w, h });
     this.connect(this.kinds.length - 1, { x: at.x, y: at.y, w, h });
+    if (LAND_USE[this.kinds[this.kinds.length - 1]!]) this.claimPlot(this.kinds.length - 1);
     return true;
+  }
+
+  /**
+   * Give an appended workplace ground to work: its footprint widened a row or column at a time, side by side in a fixed order,
+   * while the new strip is free ground nobody holds (so its footpath and the streets bound it). No draws.
+   */
+  private claimPlot(d: number): void {
+    const n = this.grid.n;
+    const o = this.origin[d]!;
+    let { x, y, w, h } = o;
+    const free = (sx: number, sy: number, sw: number, sh: number): boolean => {
+      if (sx < 0 || sy < 0 || sx + sw > n || sy + sh > n) return false;
+      for (let cy = sy; cy < sy + sh; cy++) {
+        for (let cx = sx; cx < sx + sw; cx++) {
+          const k = cy * n + cx;
+          if (this.occ[k] || this.parcel[k] || !FREE_CELLS.includes(this.grid.cells[k]!)) return false;
+        }
+      }
+      return true;
+    };
+    for (let i = 0; i < PLOT_REACH; i++) {
+      if (free(x, y - 1, w, 1)) (y--, h++);
+      if (free(x + w, y, 1, h)) w++;
+      if (free(x, y + h, w, 1)) h++;
+      if (free(x - 1, y, 1, h)) (x--, w++);
+    }
+    this.plot[d] = { x, y, w, h };
+    for (let cy = y; cy < y + h; cy++) for (let cx = x; cx < x + w; cx++) this.parcel[cy * n + cx] = 1;
+  }
+
+  /** The ground a dwelling stands on, in the grid as it is now (undefined: it holds none). */
+  plotOf(dwelling: number): { x: number; y: number; w: number; h: number } | undefined {
+    return this.plot[dwelling];
   }
 
   private appendedKind(week: number, age: number, hungry: boolean): string {
@@ -1018,6 +1072,7 @@ export class SiteLife {
         if (nx < 0 || ny < 0 || nx >= n || ny >= n) continue;
         const nk = ny * n + nx;
         if (pl && (nx < pl.x || ny < pl.y || nx >= pl.x + pl.w || ny >= pl.y + pl.h)) continue; // never past its plot
+        if (!pl && this.parcel[nk]) continue; // nor onto ground another building holds
         if (!mine.has(nk) && !this.occ[nk] && FREE_CELLS.includes(this.grid.cells[nk]!) && !this.touchesOther(nk, mine)) cand.add(nk);
       }
     }
@@ -1387,7 +1442,13 @@ export class SiteLife {
       const ground = this.plot[d] ?? { x: o.x - 1, y: o.y - 1, w: o.w + 2, h: o.h + 2 };
       for (let y = Math.max(0, ground.y); y < Math.min(n, ground.y + ground.h); y++) {
         for (let x = Math.max(0, ground.x); x < Math.min(n, ground.x + ground.w); x++) {
-          if (this.occ[y * n + x] !== 0 || (this.plot[d] === undefined && this.parcel[y * n + x] !== 0)) return false;
+          if (this.occ[y * n + x] !== 0 || this.parcel[y * n + x] !== 0) return false; // clearing freed its own ground: any hold is another's
+        }
+      }
+      // An appended building's plot can end at its wall, so the free ring it was built with is checked again.
+      if (d >= this.seeded) {
+        for (let y = Math.max(0, o.y - 1); y < Math.min(n, o.y + o.h + 1); y++) {
+          for (let x = Math.max(0, o.x - 1); x < Math.min(n, o.x + o.w + 1); x++) if (this.occ[y * n + x] !== 0) return false;
         }
       }
     } else for (const c of this.extra[d]!) this.occ[c.y * n + c.x] = 0;
@@ -1695,23 +1756,24 @@ export function applyLife(
       return (((Math.floor(k / view.w) + oy) * n + (k % view.w) + ox) << 3) | (e & 7);
     }),
   }));
+  const plots = view.plots.map((p) => ({ ...p, x: p.x + ox, y: p.y + oy }));
   for (let i = seeded; i < life.dwellingCount; i++) {
     const r = life.rectOf(i);
     const path = `${view.path}/d${i}`;
     const a = life.accessOf(i);
+    const ground = life.isCleared(i) ? undefined : life.plotOf(i);
     dwellings.push({
       path,
       index: i,
       kind: life.kindOf(i) as DwellingKind,
       ...r,
       ...meta(path),
-      plot: -1,
+      plot: ground ? plots.push({ ...ground, dwelling: i }) - 1 : -1,
       door: a?.door ?? { x: r.x, y: r.y + r.h - 1, side: 2 },
       track: a && a.track.length > 0 ? a.track.map((c) => ((c.y * n + c.x) << 3) | c.cls) : undefined,
       ...state(i),
     });
   }
-  const plots = view.plots.map((p) => ({ ...p, x: p.x + ox, y: p.y + oy }));
   return { ...view, w: n, h: n, population: life.living, cells: wornCells(visibleCells(life.layoutCells, dwellings), life.wear, life.layoutCells), dwellings, plots };
 }
 

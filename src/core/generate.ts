@@ -540,7 +540,7 @@ function siteCore(seed: string, si: number, bi: number, ti: number): SiteCore {
       };
     });
     const population = dwellings.reduce((n, d) => n + d.residents, 0);
-    const plots = layout.plots.map((p): PlotSummary => ({ x: p.x, y: p.y, w: p.w, h: p.h, dwelling: p.building }));
+    const plots = layout.plots.map((p): PlotSummary => ({ x: p.x, y: p.y, w: p.w, h: p.h, dwelling: p.building, farm: p.farm }));
     return { body, site, cells: layout.cells, dwellings, plots, style: layout.style, around, population };
   });
 }

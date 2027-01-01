@@ -3,7 +3,7 @@
 // matches what is on screen (hidden layers are not clickable).
 import type { BodyView, DwellingSummary, Dyn, FeatureId, SiteView, SystemView, UniverseView, View } from '../core/types';
 import type { Pack } from '../packs/types';
-import { ROAD_AGE, SEA_AGE, TICKS_PER_WEEK, TICKS_PER_YEAR } from '../core/life';
+import { landUse, ROAD_AGE, SEA_AGE, TICKS_PER_WEEK, TICKS_PER_YEAR, type LandUse } from '../core/life';
 import { h } from './dom';
 
 export interface MapHooks {
@@ -97,6 +97,25 @@ function outline(
     if (!has.has(y * 4096 + x + 1)) { ctx.moveTo(x1 - inset, y0 - e); ctx.lineTo(x1 - inset, y1 + e); }
   }
   ctx.stroke();
+}
+
+function overlaps(a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** One cell of worked ground: furrows, trees and stumps, or pits and spoil. The layout is a function of the cell. */
+function landCell(ctx: CanvasRenderingContext2D, use: LandUse, x: number, y: number, s: number, odd: boolean): void {
+  if (use === 'field') {
+    const t = Math.max(1, s * 0.14);
+    for (const k of [0.22, 0.64]) ctx.fillRect(x, y + s * k, s, t);
+  } else if (use === 'wood') {
+    ctx.beginPath();
+    ctx.arc(x + s * (odd ? 0.35 : 0.65), y + s * (odd ? 0.4 : 0.6), s * (odd ? 0.28 : 0.14), 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const d = s * (odd ? 0.4 : 0.22);
+    ctx.fillRect(x + s * (odd ? 0.2 : 0.55), y + s * (odd ? 0.35 : 0.2), d, d);
+  }
 }
 
 export class MapCanvas {
@@ -588,6 +607,9 @@ export class MapCanvas {
       [pal.plaza, t('legend.plaza')],
       [pal.water, t('legend.water')],
       [pal.green, t('legend.green')],
+      ...(this.marks['site.lots'] !== false
+        ? (['field', 'wood', 'diggings', 'fallow'] as const).map((u): [string, string] => [pal.land[u][0], t('legend.' + u)])
+        : []),
     ];
     const key = items.map((i) => i.join('|')).join(';');
     if (this.legend.dataset.key === key) return;
@@ -595,6 +617,30 @@ export class MapCanvas {
     this.legend.replaceChildren(
       ...items.map(([c, label]) => h('span', { class: 'lg' }, h('i', { style: `background:${c}` }), label)),
     );
+  }
+
+  /** The ground each working plot is used for, under the buildings; streets and water crossing a plot stay as they are. */
+  private drawLand(v: SiteView): void {
+    const ctx = this.ctx;
+    const s = this.scale;
+    for (const p of v.plots) {
+      const own = p.dwelling >= 0 ? v.dwellings[p.dwelling] : undefined;
+      const land = own && landUse(own, { farmstead: p.farm, peopled: v.population > 0 });
+      if (!land) continue;
+      const [base, mark] = this.pack.palette.land[land.fallow ? 'fallow' : land.use];
+      for (let y = p.y; y < p.y + p.h; y++) {
+        for (let x = p.x; x < p.x + p.w; x++) {
+          const cell = v.cells[y * v.w + x];
+          if (cell !== 0 && cell !== 3) continue; // ground and green only
+          const px = this.ox + x * s;
+          const py = this.oy + y * s;
+          ctx.fillStyle = base;
+          ctx.fillRect(px, py, s + 0.5, s + 0.5);
+          ctx.fillStyle = mark;
+          if (s >= 4) landCell(ctx, land.use, px, py, s, (x + y) % 2 === 0);
+        }
+      }
+    }
   }
 
   private draw(): void {
@@ -914,15 +960,19 @@ export class MapCanvas {
     }
 
     if (this.marks['site.lots'] !== false) {
+      this.drawLand(v);
       // Plots: a faint dashed edge, and a light wash on the ones nobody has built on yet.
       ctx.save();
       ctx.setLineDash([3, 3]);
       ctx.strokeStyle = 'rgba(255,255,255,0.22)';
       ctx.lineWidth = 1;
+      const worked = v.plots.filter((q) => q.dwelling >= 0 && landUse(v.dwellings[q.dwelling]!, { farmstead: q.farm }));
       for (const p of v.plots) {
         const own = p.dwelling >= 0 ? v.dwellings[p.dwelling] : undefined;
         if (own && !own.built && own.builtWeek < 0) continue; // held in reserve: no plot until it is wanted
         if (own?.decay === 'cleared') continue; // cleared away: bare ground
+        // A vacant outline under ground the town has since taken into use would cross its fields.
+        if (!own && worked.some((q) => overlaps(p, q))) continue;
         if (!own?.built) {
           ctx.fillStyle = 'rgba(255,255,255,0.07)';
           ctx.fillRect(X(p.x), Y(p.y), p.w * s, p.h * s);
