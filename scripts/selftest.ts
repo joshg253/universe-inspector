@@ -3,7 +3,7 @@ import './landtest';
 import assert from 'node:assert/strict';
 import { DeltaStore } from '../src/core/deltas';
 import { MAX_SOLAR_DAY, MIN_DAYS_PER_YEAR, orbitalPeriod, roadNet, solarDay, bodySites, genBody, genRecord, genSite, genSystem, genUniverse, liveSite, settledBodyIndexes, siteLifeSeed } from '../src/core/generate';
-import { MAX_GRID, districtSeries, SiteLife, type SiteLifeSeed, TICKS_PER_YEAR, TICKS_PER_WEEK, ageAt, capacityOf, livingSeries, meanAgeSeries, residenceAt, applyLife, AGE_TOP, UNLOCK_AGE, AGE_NEEDS } from '../src/core/life';
+import { MAX_GRID, districtSeries, SiteLife, type SiteLifeSeed, TICKS_PER_YEAR, TICKS_PER_WEEK, ageAt, capacityOf, livingSeries, meanAgeSeries, residenceAt, applyLife, AGE_TOP, UNLOCK_AGE, AGE_NEEDS, landUse } from '../src/core/life';
 import { viewLevel } from '../src/core/path';
 import { layoutTown } from '../src/core/town';
 import { portCell, seaLanes } from '../src/core/sea';
@@ -1474,7 +1474,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
           grew++;
           for (const h of after.dwellings.slice(seeded)) {
             assert.ok(h.door.x >= h.x && h.door.x < h.x + h.w && h.door.y >= h.y && h.door.y < h.y + h.h, 'the door is on the home');
-            for (const p of after.plots) if (p.dwelling >= 0 && !l.isCleared(p.dwelling) && !l.isCleared(+h.path.split('/d')[1]!)) assert.ok(h.x + h.w <= p.x || p.x + p.w <= h.x || h.y + h.h <= p.y || p.y + p.h <= h.y, 'a home the town added keeps off held parcels');
+            for (const p of after.plots) if (p.dwelling >= 0 && p.dwelling !== +h.path.split('/d')[1]! && !l.isCleared(p.dwelling) && !l.isCleared(+h.path.split('/d')[1]!)) assert.ok(h.x + h.w <= p.x || p.x + p.w <= h.x || h.y + h.h <= p.y || p.y + p.h <= h.y, 'a home the town added keeps off held parcels');
             if (h.track?.length) {
               const last = h.track[h.track.length - 1]!;
               const lx = (last >> 3) % after.w;
@@ -1610,6 +1610,103 @@ assert.equal(viewLevel('s1/b2'), 'body');
     assert.deepEqual(watched.accessOf(i), jumped.accessOf(i), 'the same door and footpath');
   }
   assert.deepEqual(Array.from(sd.grid.cells), Array.from(seedCells), 'the shared seed is never written to');
+}
+
+// Industry ground: what a plot shows follows its building, and lies fallow once that is derelict or ruined.
+{
+  assert.deepEqual(landUse({ kind: 'farm', built: true }), { use: 'field', fallow: false });
+  assert.deepEqual(landUse({ kind: 'home', built: true }, true), { use: 'field', fallow: false }, 'a farmstead works its plot');
+  assert.equal(landUse({ kind: 'home', built: true }), null);
+  assert.deepEqual(landUse({ kind: 'mill', built: true }), { use: 'wood', fallow: false });
+  for (const kind of ['quarry', 'mine'] as const) assert.deepEqual(landUse({ kind, built: true }), { use: 'diggings', fallow: false });
+  assert.deepEqual(landUse({ kind: 'farm', built: true, decay: 'derelict' }), { use: 'field', fallow: true });
+  assert.deepEqual(landUse({ kind: 'farm', built: false, decay: 'ruin' }), { use: 'field', fallow: true });
+  assert.equal(landUse({ kind: 'farm', built: false, decay: 'cleared' }), null);
+  assert.equal(landUse({ kind: 'farm', built: false }), null, 'nothing is worked before it stands');
+  assert.ok(genSite('alpha', 0, settledBodyIndexes('alpha', 0)[0]!, 0, d).plots.some((p) => p.farm), 'farmstead plots are marked');
+}
+
+// A workplace the town appends gets ground of its own: it holds the building, no other plot and no other building.
+{
+  const packed = (): SiteLifeSeed => ({
+    path: 's0/b0/t0',
+    dwellings: Array.from({ length: 9 }, (_, i) => ({ path: `d${i}`, kind: 'home', residents: 4, x: 1 + 4 * (i % 3), y: 1 + 4 * Math.floor(i / 3), w: 2, h: 2, plot: { x: 4 * (i % 3), y: 4 * Math.floor(i / 3), w: 4, h: 4 } })),
+    grid: { n: 14, cells: new Uint8Array(14 * 14) },
+    growable: true,
+    around: { soil: 3, timber: 2, stone: 2 },
+  });
+  let workplaces = 0;
+  let roomy = 0;
+  for (let k = 0; k < 12; k++) {
+    const l = new SiteLife(`field${k}`, packed());
+    l.advanceTo(52 * 400);
+    const jump = new SiteLife(`field${k}`, packed());
+    for (let y = 1; y <= 400; y++) jump.advanceTo(52 * y);
+    for (let i = 0; i < l.dwellingCount; i++) assert.deepEqual(jump.plotOf(i), l.plotOf(i), 'jumping equals watching: same plots');
+    for (let i = 9; i < l.dwellingCount; i++) {
+      const p = l.plotOf(i);
+      if (l.kindOf(i) === 'home') {
+        assert.equal(p, undefined);
+        continue;
+      }
+      if (l.isCleared(i)) continue;
+      assert.ok(p, 'an appended workplace has a plot');
+      workplaces++;
+      const r = l.rectOf(i);
+      assert.ok(r.x >= p.x && r.y >= p.y && r.x + r.w <= p.x + p.w && r.y + r.h <= p.y + p.h, 'it stands inside its plot');
+      if (p.w * p.h > r.w * r.h) roomy++;
+      for (let j = 0; j < l.dwellingCount; j++) {
+        if (j === i || l.isCleared(j)) continue;
+        for (const c of [l.rectOf(j), ...l.extension(j).map((e) => ({ ...e, w: 1, h: 1 }))]) {
+          assert.ok(c.x + c.w <= p.x || p.x + p.w <= c.x || c.y + c.h <= p.y || p.y + p.h <= c.y, `field${k}: no other building on d${i}'s ground (d${j})`);
+        }
+        const q = l.plotOf(j);
+        if (q) assert.ok(q.x + q.w <= p.x || p.x + p.w <= q.x || q.y + q.h <= p.y || p.y + p.h <= q.y, 'plots never overlap');
+      }
+    }
+  }
+  assert.ok(workplaces > 10 && roomy > workplaces / 2, `appended workplaces get room to work: ${roomy}/${workplaces}`);
+}
+
+// Nobody left in the town: nothing is worked.
+assert.deepEqual(landUse({ kind: 'farm', built: true }, false, false), { use: 'field', fallow: true });
+
+// A workplace that is ruined, cleared and rebuilt still touches nothing, and cleared ground another building has since taken is not given back.
+{
+  const packed = (): SiteLifeSeed => ({
+    path: 's0/b0/t0',
+    dwellings: Array.from({ length: 9 }, (_, i) => ({ path: `d${i}`, kind: 'home', residents: 4, x: 1 + 4 * (i % 3), y: 1 + 4 * Math.floor(i / 3), w: 2, h: 2, plot: { x: 4 * (i % 3), y: 4 * Math.floor(i / 3), w: 4, h: 4 } })),
+    grid: { n: 14, cells: new Uint8Array(14 * 14) },
+    growable: true,
+    around: { soil: 3, timber: 2, stone: 2 },
+  });
+  const l = new SiteLife('field16', packed());
+  for (let year = 10; year <= 1000; year += 10) {
+    l.advanceTo(52 * year);
+    const standing = Array.from({ length: l.dwellingCount }, (_, i) => i).filter((i) => l.isBuilt(i));
+    const cellsOf = (i: number) => {
+      const r = l.rectOf(i);
+      const out = l.extension(i).map((c) => [c.x, c.y] as const);
+      for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) out.push([x, y]);
+      return out;
+    };
+    for (const i of standing) {
+      if (i < 9 || l.kindOf(i) === 'home') continue;
+      const mine = cellsOf(i);
+      for (const j of standing) {
+        if (j === i) continue;
+        assert.ok(!cellsOf(j).some(([x, y]) => mine.some(([mx, my]) => Math.abs(x - mx) <= 1 && Math.abs(y - my) <= 1)), `year ${year}: d${i} touches d${j}`);
+      }
+    }
+  }
+
+  const held = new SiteLife('held', packed()) as unknown as { ruinedWeek: number[]; clearedWeek: number[]; occ: Uint8Array; parcel: Uint8Array; reclaim(d: number): boolean };
+  held.ruinedWeek[0] = 1;
+  held.clearedWeek[0] = 2;
+  for (const k of [15, 16, 29, 30]) held.occ[k] = 0; // d0's footprint (1,1)-(2,2) on a 14 grid
+  assert.equal(held.reclaim(0), false, 'its parcel is still held by another');
+  held.parcel.fill(0);
+  assert.equal(held.reclaim(0), true);
 }
 
 console.log(`ok: walked ${walked} settlements across 18 systems; names: ${names.join(' / ')}`);

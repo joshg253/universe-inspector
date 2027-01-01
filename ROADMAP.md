@@ -145,7 +145,7 @@ progression through ages, all deterministic from the seed. You watch and inspect
       water for grain and animals, forest for timber, ore for mines), not a fixed share. Most towns start with farms of
       their own; one becomes a farm town where the farms take over the district, another drops most of its farms because
       it sits in forest and lives off that. A plot's open squares are then industry ground (grain, pasture, trees), not
-      just a yard: farm plots show their crop, and a plot is rezoned as the economy moves.
+      just a yard (done: fields, woodlot, diggings, fallow), and a plot is rezoned as the economy moves.
       Order: this comes before more growth work. A lucky town keeps building out the whole map with what its land supports
       (farms and barns in a farm town, mines and smelters in a mine town, housing for the workers of each), so the dwelling
       list must grow at run time (the layout's fixed reserve of at most 170 stops a town at its pool; Vikir sat at 47 for
@@ -160,7 +160,7 @@ progression through ages, all deterministic from the seed. You watch and inspect
       and can be overused (soil, timber); the draw-down is the only per-settlement state. First step: soil, timber, fresh
       water, fish, stone, with salt as a coast tag; the deposit kinds wait for Ages.
       Still open: salt, coal and later deposits; resources made obsolete by an age; borders that move when a neighbor dies (towns
-      simulate alone); trade in what is short; crops and industry ground drawn on the plots; planet layers that follow the tick (they
+      simulate alone); trade in what is short; planet layers that follow the tick (they
       show tick 0); docks appended at run time.
       No town is tagged lucky or unlucky: how it ends comes out of the draw (its land, its stocks, the events it meets).
 - [ ] **Founding dates and growth:** every settlement gets a `founded` tick (negative = already existed, so old towns

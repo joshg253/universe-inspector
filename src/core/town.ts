@@ -32,6 +32,8 @@ export interface TownPlot {
   h: number;
   /** Index into `TownLayout.buildings` of what stands there, -1 while vacant. */
   building: number;
+  /** A farmstead's plot: the household farms it. */
+  farm?: true;
 }
 
 export interface TownLayout {
@@ -289,7 +291,10 @@ export function layoutTown(N: number, size: SizeClass, population: number, river
     const bx = Math.max(px, Math.min(px + pw - w, Math.round(c - w / 2)));
     const by = Math.max(py, Math.min(py + ph - h, Math.round(c - h / 2)));
     claim(px, py, pw, ph, bx, by, w, h, false, later);
-    if (farm) farmSet.add(buildings[buildings.length - 1]!);
+    if (farm) {
+      farmSet.add(buildings[buildings.length - 1]!);
+      plots[plots.length - 1]!.farm = true;
+    }
   };
   /** Ground held in reserve: cut in halves along its long side until the pieces are small, one reserve building each. */
   const infill = (q: { x: number; y: number; w: number; h: number }) => {

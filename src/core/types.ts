@@ -114,6 +114,8 @@ export interface PlotSummary {
   h: number;
   /** Index into the district's `dwellings` of what stands there, -1 while vacant. */
   dwelling: number;
+  /** A farmstead's plot: the household farms it. */
+  farm?: true;
 }
 
 export interface SystemSummary {

@@ -18,6 +18,7 @@ export const SCIFI_PALETTE: Palette = {
   green: '#2f6a3a',
   plaza: '#8a8a90',
   water: '#1f4f86',
+  land: { field: ['#4f6b3c', '#8fae5a'], wood: ['#2c4a36', '#57945c'], diggings: ['#4c4a50', '#8a8690'], fallow: ['#47483a', '#6a6a52'] },
   dwelling: { home: '#8fa3b8', shop: '#d9a441', works: '#b5656a', mill: '#6fa070', quarry: '#9a9aa8', dock: '#4f8fb0', farm: '#7fb86a', mine: '#7a7a98', warehouse: '#8a8fa0', hall: '#e8e8f0' },
   mark: { site: '#b48cf0', anomaly: '#e04848', selected: '#ffe45c', settled: '#b48cf0' },
 };
