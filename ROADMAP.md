@@ -142,7 +142,7 @@ progression through ages, all deterministic from the seed. You watch and inspect
       holds, with a door and a footpath to the nearest street; where the land offers soil, timber, stone, ore or fish some are farms, mills,
       quarries, mines and docks. Births and arrivals are measured against what the farms (as many as the soil has room for) feed, if more
       than the start, and scaled by the livelihood left. Open: most appended homes still stand empty (60 to 75%, as buildings grow about as
-      fast as people). Cap appended workplaces of each kind at what the land model counts (rating + 1).
+      fast as people).
 - [~] **Resource-driven land use:** what a settlement farms or works comes from the planet map cells around it (soil and
       water for grain and animals, forest for timber, ore for mines), not a fixed share. Most towns start with farms of
       their own; one becomes a farm town where the farms take over the district, another drops most of its farms because

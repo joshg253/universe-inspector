@@ -948,6 +948,8 @@ assert.equal(viewLevel('s1/b2'), 'body');
   const need = { mill: 'timber', quarry: 'stone', dock: 'fish', farm: 'soil', mine: 'ore' } as const;
   const seen = { mill: 0, quarry: 0, dock: 0, farm: 0, mine: 0 };
   let fed = 0;
+  let onSoil = 0;
+  let withFarm = 0;
   let starved = 0;
   let pairs = 0;
   for (const s of ['alpha', 'beta', 'gamma', 'delta', 'epsilon']) {
@@ -955,6 +957,14 @@ assert.equal(viewLevel('s1/b2'), 'body');
       for (const st of bodySites(s, 0, b)) {
         const sd = siteLifeSeed(s, 0, b, st.index);
         const a = st.around;
+        if (a.soil > 0) {
+          onSoil++;
+          if (sd.dwellings.some((dw) => dw.kind === 'farm' && !dw.built)) withFarm++;
+        }
+        for (const [kind, k] of Object.entries(need)) {
+          const n = sd.dwellings.filter((dw) => dw.kind === kind).length;
+          assert.ok(n <= a[k] + 1, `${s} b${b} t${st.index}: ${n} of ${kind}, at most ${a[k] + 1}`);
+        }
         for (const dw of sd.dwellings) {
           if (dw.kind in need) {
             const k = need[dw.kind as keyof typeof need];
@@ -991,6 +1001,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
     assert.ok(Number.isFinite(yd) && yd > 0, `days per year is positive: ${yd}`);
   }
   assert.ok(seen.mill > 0 && seen.quarry > 0 && seen.dock > 0 && seen.farm > 0 && seen.mine > 0, `all resource workplaces occur: ${JSON.stringify(seen)}`);
+  assert.ok(withFarm > onSoil * 0.45, `towns on soil start with a farm standing: ${withFarm}/${onSoil}`);
   assert.ok(pairs >= 3 && fed > starved, `rich land grows more than poor: ${fed} vs ${starved}`);
 }
 
@@ -1359,16 +1370,46 @@ assert.equal(viewLevel('s1/b2'), 'body');
     assert.ok((pick(false, coast, 2).dock ?? 0) > 50, 'docks from their age');
     assert.equal(pick(false, { ...coast, fish: 0 }).dock, undefined, 'no fish, no dock');
   }
+  {
+    // No more of a workplace is appended than its resource's rating and one.
+    const most: Record<string, number> = {};
+    for (let k = 0; k < 12; k++) {
+      const l = new SiteLife(`cap${k}`, packed({ soil: 1, timber: 1, stone: 1 }));
+      l.advanceTo(52 * 600);
+      const n: Record<string, number> = {};
+      for (const x of kindsOf(l)) n[x] = (n[x] ?? 0) + 1;
+      for (const x of ['farm', 'mill', 'quarry']) most[x] = Math.max(most[x] ?? 0, n[x] ?? 0);
+    }
+    assert.deepEqual(most, { farm: 2, mill: 2, quarry: 2 }, 'appended workplaces stop at rating + 1');
+  }
+  {
+    // Ruins hold no slot under the cap, and one reopens only if its kind has room (soil 1: two farms).
+    const farms = () => {
+      const sd = packed({ soil: 1, timber: 0, stone: 0 });
+      for (const i of [0, 1, 2]) sd.dwellings[i]!.kind = 'farm';
+      return new SiteLife('slots', sd) as unknown as { ruinedWeek: number[]; reclaim(d: number): boolean; appendedKind(week: number, age: number, hungry: boolean): string };
+    };
+    const full = farms();
+    full.ruinedWeek[0] = 1;
+    assert.equal(full.reclaim(0), false, 'no reopening past the cap');
+    const room = farms();
+    room.ruinedWeek[0] = room.ruinedWeek[1] = 1;
+    assert.equal(room.reclaim(0), true, 'reopens while there is room');
+    assert.equal(room.reclaim(1), false, 'and fills it');
+    const empty = farms();
+    empty.ruinedWeek[0] = empty.ruinedWeek[1] = empty.ruinedWeek[2] = 1;
+    assert.ok(Array.from({ length: 200 }, (_, w) => empty.appendedKind(w, 3, false)).includes('farm'), 'ruins do not block a new farm');
+  }
   assert.ok(!seen.has('mill'), 'no timber, no mill');
   assert.ok(seen.has('farm') && seen.has('quarry'), `farms and quarries come from soil and stone: ${[...seen]}`);
   assert.ok(work > 0 && work < appended * 0.5, `workplaces are a minority of what is appended: ${work}/${appended}`);
   {
-    // A real coastal town ends up with docks it appended while running.
+    // A real coastal town never holds more docks than its fish rating and one, laid out and appended together.
     const sd = siteLifeSeed('one', 0, 0, 1);
     const l = new SiteLife('one', sd);
     l.advanceTo(52 * 800);
-    const docks = Array.from({ length: l.dwellingCount - sd.dwellings.length }, (_, i) => l.kindOf(sd.dwellings.length + i)).filter((k) => k === 'dock');
-    assert.ok(docks.length > 0, 'a coastal town appends docks');
+    const docks = Array.from({ length: l.dwellingCount }, (_, i) => l.kindOf(i)).filter((k) => k === 'dock').length;
+    assert.ok(docks > 0 && docks <= sd.around!.fish! + 1, `docks in a coastal town: ${docks}`);
   }
 }
 
