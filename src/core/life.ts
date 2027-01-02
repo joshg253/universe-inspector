@@ -953,7 +953,7 @@ export class SiteLife {
     const land = this.around;
     if (!land) return 'home';
     // What is left of each, in whole points; ore and fish once mines and docks can be built.
-    const left = (k: Stock, rating: number) => (this.spent(WORKS_OF[k]) ? 0 : Math.ceil(rating * (this.land?.stock[k] ?? 1)));
+    const left = (k: Stock, rating: number) => (this.spent(WORKS_OF[k]) || this.full(k) ? 0 : Math.ceil(rating * (this.land?.stock[k] ?? 1)));
     const soil = left('soil', land.soil);
     const timber = left('timber', land.timber);
     const stone = left('stone', land.stone);
@@ -1433,9 +1433,18 @@ export class SiteLife {
     if (this.ghostYears >= GHOST_YEARS && worth && roll(this.base, week, 0, 61) < RESETTLE_PER_YEAR) this.resettle(week);
   }
 
-  /** Turn a ruin back into a plot to build on. False if it is no ruin, or its cleared ground has been built on since. */
+  /** Whether as many workplaces on this resource stand or wait to as are allowed: its starting rating and one. Ruins do not count. */
+  private full(k: Stock): boolean {
+    let n = 0;
+    for (let d = 0; d < this.kinds.length; d++) if (this.kinds[d] === WORKS_OF[k] && this.ruinedWeek[d]! < 0) n++;
+    return this.around !== undefined && n > (this.around[k] ?? 0);
+  }
+
+  /** Turn a ruin back into a plot to build on. False if it is no ruin, its kind has no room, or its cleared ground has been built on since. */
   private reclaim(d: number): boolean {
     if (this.ruinedWeek[d]! < 0) return false;
+    const draws = WORKS_ON[this.kinds[d]!];
+    if (draws && this.full(draws)) return false;
     const n = this.grid.n;
     const o = this.origin[d]!;
     if (this.clearedWeek[d]! >= 0) {

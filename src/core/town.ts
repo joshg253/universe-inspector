@@ -360,6 +360,8 @@ export function layoutTown(N: number, size: SizeClass, population: number, river
   }
 
   // ---- what the buildings are, and who lives in them
+  /** The draw a workplace makes and does not use, kept for the ones turned into homes below. */
+  const unused = new Map<TownBuilding, number>();
   for (const b of buildings) {
     if (b.kind === 'hall') continue;
     if (farmSet.has(b)) {
@@ -384,8 +386,25 @@ export function layoutTown(N: number, size: SizeClass, population: number, river
         ? Math.max(1, Math.min(8, 1 + Math.floor(area * r.range(0.15, 0.55))))
         : b.kind === 'shop'
           ? r.int(0, 2) // the keeper's household lives above the shop
-          : (r.int(0, 3), 0); // works, mills, quarries, docks, farms, mines, warehouses and the hall are workplaces; nobody lives there (draw kept, see above)
+          : (unused.set(b, r.int(0, 3)), 0); // works, mills, quarries, docks, farms, mines, warehouses and the hall are workplaces; nobody lives there
     if (b.built !== 0) b.residents = 0; // nobody lives in what is not built yet
+  }
+
+  // ---- at most a resource's rating and one of each of its workplaces. Those standing at week 0 are kept first, then later ones,
+  // each spread evenly over the list (center outward); the rest are homes. No draws.
+  const counted = { mill: around.timber, quarry: around.stone, dock: around.fish, farm: around.soil, mine: around.ore };
+  for (const [kind, rating] of Object.entries(counted)) {
+    const all = buildings.filter((b) => b.kind === kind);
+    const most = rating + 1;
+    if (all.length <= most) continue;
+    const spread = (list: TownBuilding[], n: number) => (list.length <= n ? list : Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]!));
+    const standing = spread(all.filter((b) => b.built === 0), most);
+    const kept = new Set([...standing, ...spread(all.filter((b) => b.built !== 0), most - standing.length)]);
+    for (const b of all) {
+      if (kept.has(b)) continue;
+      b.kind = 'home';
+      if (b.built === 0) b.residents = Math.min(1 + unused.get(b)!, 2 + Math.floor((b.w * b.h) / 2));
+    }
   }
 
   // ---- gardens inside the town, fields outside it

@@ -106,12 +106,13 @@ console.log('land ok');
   for (let k = 0; k < 6; k++) {
     const l = new SiteLife(`ghost${k}`, town({}, 0));
     const raw = l as unknown as { ruinedWeek: number[] };
-    raw.ruinedWeek.fill(1);
+    const stood = l.standingAt(0); // a quarry whose age has not come is not there to ruin
+    for (let d = 0; d < 9; d++) if (l.isBuilt(d, 0)) raw.ruinedWeek[d] = 1;
     l.advanceTo(52);
     assert.equal(l.standingAt(52), 0);
     l.advanceTo(52 * 600);
     if (l.living > 0) back++;
-    assert.equal(l.standingAt(0), 9, 'history keeps what stood when');
+    assert.equal(l.standingAt(0), stood, 'history keeps what stood when');
   }
   assert.ok(back >= 4, `an emptied place on good land is settled again: ${back}/6`);
 }
