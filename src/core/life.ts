@@ -652,7 +652,8 @@ export class SiteLife {
     const k = this.kinds[dwelling];
     if (!this.isBuilt(dwelling, week)) return 0;
     // Appended homes have no fields, and a derelict farmstead's lie fallow.
-    if (k === 'home') return this.isDerelict(dwelling) ? 0 : this.fields[dwelling] ?? 0;
+    // (Not `isDerelict`: it asks about `this.week`, which stays behind until a long jump ends.)
+    if (k === 'home') return this.emptyWeeks[dwelling]! >= DERELICT_WEEKS ? 0 : this.fields[dwelling] ?? 0;
     if (k === 'shop') return SHOP_JOBS;
     if (k === 'hall') return HALL_JOBS;
     return Math.max(2, Math.min(12, Math.floor(this.area[dwelling]! / 2)));
@@ -670,6 +671,7 @@ export class SiteLife {
    */
   private assignJobs(week: number): void {
     const tick = week * TICKS_PER_WEEK;
+    for (const p of this.alive) if (this.fields[p.residence]) this.emptyWeeks[p.residence] = 0; // newcomers count at once
     const open = this.kinds.map((_, d) => this.jobs(d, week));
     const idle: Person[] = [];
     const hired: Person[] = []; // on a farmstead they do not live on: they count after the household has claimed
@@ -683,6 +685,7 @@ export class SiteLife {
         idle.push(p);
       }
     }
+    const inOrder = idle.length; // anyone added below breaks the id order
     const hands = new Map<number, Person[]>();
     for (const p of hired) {
       const farm = p.job!;
@@ -710,7 +713,7 @@ export class SiteLife {
         idle.push(out);
       }
     }
-    idle.sort((a, b) => a.id - b.id); // those who just made way take their turn with the rest
+    if (idle.length > inOrder) idle.sort((a, b) => a.id - b.id); // those who just made way take their turn with the rest
     const vacant: number[] = [];
     open.forEach((n, d) => n > 0 && vacant.push(d));
     for (const p of idle) {

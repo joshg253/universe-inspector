@@ -555,6 +555,27 @@ assert.equal(viewLevel('s1/b2'), 'body');
       }
     }
     assert.ok(derelict > 0, 'a farmstead went derelict');
+    // A farmstead finished partway through a long jump goes derelict the same as one watched all along, and whoever moves
+    // into a derelict one has its fields the same week.
+    const late = { path: 's0/b0/t0', dwellings: [...[10, 30, 50].map((x, i) => ({ ...farm(i, x, 6, 8), built: 100 })), { path: 's0/b0/t0/d3', kind: 'home', residents: 3, x: 10, y: 10, w: 3, h: 3 }], grid: { n: 64, cells: new Uint8Array(64 * 64) } };
+    const jumped = new SiteLife('alpha', late);
+    const watched = new SiteLife('alpha', late);
+    jumped.advanceTo(52 * 30);
+    for (let w = 1; w <= 52 * 30; w++) watched.advanceTo(w);
+    // In this town a household arrives on a farmstead long derelict, in week 599.
+    const arrivals = new SiteLife('s1', { ...late, dwellings: late.dwellings.map((d) => ({ ...d, built: 0 })) });
+    let returned = false;
+    for (let w = 1; w <= 599; w++) {
+      const derelict = [0, 1, 2].map((f) => arrivals.isDerelict(f));
+      arrivals.advanceTo(w);
+      for (const f of [0, 1, 2]) {
+        if (arrivals.residents(f).length === 0) continue;
+        returned ||= derelict[f]!;
+        assert.ok(arrivals.jobs(f) > 0, `an occupied farmstead has work the week its household arrives (week ${w})`);
+      }
+    }
+    assert.ok(returned, 'a household moved onto a derelict farmstead');
+    assert.deepEqual(jumped.people.map((p) => p.job), watched.people.map((p) => p.job), 'jumping equals watching: same jobs');
   }
 
   // Records agree with the model: a dwelling lists its current residents, a moved person still resolves by path.
