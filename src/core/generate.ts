@@ -7,7 +7,7 @@ import { layoutTown } from './town';
 import { seaLanes, type FishingGround, type SeaRoute } from './sea';
 import { appeal, buildResources, canFound, foodSupply, ownShare, riverChance, surroundings, WATER_SALT, type Resources, type Surroundings } from './resources';
 import { SPENT, STOCKS, type Stock } from './land';
-import { SiteLife, ageAt, applyLife, capacityOf, districtSeries, landSeries, livingSeries, meanAgeSeries, visibleCells, type Person, type SiteLifeSeed } from './life';
+import { RETIRE, SiteLife, TICKS_PER_WEEK, ageAt, applyLife, capacityOf, districtSeries, landSeries, livingSeries, meanAgeSeries, visibleCells, type Person, type SiteLifeSeed } from './life';
 import type { DeltaStore } from './deltas';
 import type {
   AnomalySummary,
@@ -682,6 +682,19 @@ export interface LiveContext {
 }
 
 const ROLES = ['laborer', 'artisan', 'trader', 'keeper', 'scholar', 'guard'] as const;
+/** The role each kind of workplace gives; shops and the hall have two (see `roleOf`). */
+const ROLE_AT: Record<string, string> = { works: 'artisan', mill: 'laborer', quarry: 'laborer', warehouse: 'laborer', farm: 'farmer', mine: 'miner', dock: 'fisher' };
+/** A person's role: their age, else where they work. `pick` is their own random draw, used to split the hall's staff. */
+function roleOf(life: SiteLife, p: Person, age: number, pick: (typeof ROLES)[number]): string {
+  if (age < 14) return 'child';
+  if (age < 18) return 'youth';
+  if (age >= RETIRE) return 'elder';
+  if (p.job === null) return 'idle';
+  const kind = life.kindOf(p.job);
+  if (kind === 'shop') return p.residence === p.job ? 'keeper' : 'trader';
+  if (kind === 'hall') return pick === 'laborer' || pick === 'artisan' || pick === 'guard' ? 'guard' : 'scholar';
+  return ROLE_AT[kind]!;
+}
 const TRAITS = ['curious', 'stoic', 'cheerful', 'wary', 'bold', 'patient', 'restless', 'generous'] as const;
 const MOODS = ['content', 'tense', 'weary', 'elated'] as const;
 
@@ -832,10 +845,12 @@ export function genRecord(seed: string, path: string, deltas: DeltaStore, live?:
           { label: 'kind', value: d.kind, vocab: 'dwelling' },
           num('residents', children.length, 'inhabitants'),
           ...(L.capacity(last.i) > 0 ? [num('capacity', L.capacity(last.i), 'inhabitants')] : []),
+          ...(L.jobs(last.i) > 0 ? [num('jobs', L.jobs(last.i), 'inhabitants')] : []),
           num('condition', condition),
           num('output', output, 'economy'),
         ],
         children,
+        links: L.staff(last.i).length > 0 ? [{ label: 'staff', items: L.staff(last.i).map((p) => personLink(seed, sc, L, p, T)) }] : [],
         charts: life ? [{ label: 'residents', points: livingSeries(life, last.i) }] : undefined,
       };
     }
@@ -854,7 +869,8 @@ export function genRecord(seed: string, path: string, deltas: DeltaStore, live?:
       // Always draw, so traits and mood stay put as the age (and so the role) changes over time.
       const rolePick = r.pick(ROLES);
       const wealthRoll = r.int(0, 100);
-      const role = age < 14 ? 'child' : age > 66 ? 'elder' : rolePick;
+      // By the age at the folded week, as jobs are: a birthday mid-week changes both together at the next one.
+      const role = me ? roleOf(L, me, ageAt(me, L.week * TICKS_PER_WEEK), rolePick) : 'child';
       const people = (ps: Person[]): RecordChild[] => ps.map((p) => personLink(seed, sc, L, p, T));
       const links: RecordLinks[] = [];
       if (me) {
@@ -862,6 +878,8 @@ export function genRecord(seed: string, path: string, deltas: DeltaStore, live?:
         if (me.deathTick === null) {
           const home = dwellingOf(seed, sc, L, me.residence)!;
           group('residence', [{ path: home.path, nameKey: home.nameKey, nameKind: 'dwelling', tag: home.kind }]);
+          const work = me.job === null ? undefined : dwellingOf(seed, sc, L, me.job);
+          if (work) group('workplace', [{ path: work.path, nameKey: work.nameKey, nameKind: 'dwelling', tag: work.kind }]);
         }
         group('mother', people(me.mother === null ? [] : [L.people[me.mother]!]));
         group('father', people(me.father === null ? [] : [L.people[me.father]!]));

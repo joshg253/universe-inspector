@@ -240,17 +240,13 @@ progression through ages, all deterministic from the seed. You watch and inspect
       industry + connectivity - congestion. All observable in the inspector (a mining town booms when its mine grows).
       Player verbs (found a settlement, fund an industry, build a road, ...) are deliberately undecided: build the world
       first, watch it live, then choose. Open question: inspector (investigate, scan, score) vs ruler (nudge, build).
-- [ ] **Daily routines (work and school):** works and the hall are empty at tick 0 and shops only hold a keeper's
-      household, so nobody goes anywhere. Give each person an assigned place (working-age: a works, shop or the hall;
-      children: school, which needs a building kind or the hall; elders and the unemployed: home) and derive where
-      they are from the tick of day and day of the week (`whereAt(person, tick)`: pure, nothing stored, so looking
-      late still equals watching). Visible as dots moving between buildings on the district map and as "at: X" in the
-      person's record. Needs: a `workplace` link on Person (stable per person, changes on job moves), staffing
-      numbers per building from its size and kind, local solar time (already there) so night shifts follow the day.
-      Rosters fall out of the same assignment: a building's staff, or a school's students and teachers, are the people
-      assigned there (derived, not stored), shown in its record next to its residents; a person's record gets
-      "works at" / "attends" beside "lives in". Understaffing is then measurable.
-      Ties into terrain resources and industry (what a works makes decides its staff).
+- [~] **Daily routines (work and school):** done: each working-age person holds a job (`Person.job`, assigned in the fold,
+      nearest opening), shown as Works at, Jobs, Workers and Role. Left:
+      school (children, with students and teachers; needs a building kind or the hall); `whereAt(person, tick)` from the
+      tick of day and day of the week (pure, nothing stored; local solar time for night shifts), shown as dots moving
+      between buildings and "at: X" in the record. Understaffing is then measurable, and ties into terrain resources and
+      industry (what a works makes decides its staff). Farmstead households should work their own fields (they are homes, so
+      they have no jobs and show as No work).
 - [~] **Starting households:** done: tick-0 homes hold couples with children, single parents, older parents with grown
       children, step-parent families, three generations and housemates; parents are recorded only inside the dwelling (no ancestors before
       tick 0), every parent was an adult at each birth, and the residents list shows couples with children indented

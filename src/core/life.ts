@@ -63,6 +63,11 @@ const BIRTH_PER_WEEK = 0.12 / 52; // per fertile woman (before her own fertility
 const TWINS = 0.02;
 /** Chance per week that a partner moves in from elsewhere when a fertile woman has no eligible man in the building. */
 const MOVE_IN_PER_WEEK = 0.3 / 52;
+/** No job from this age on. */
+export const RETIRE = 67;
+/** Jobs in a shop (its keeper's household first) and in the hall; a workplace has one per two cells, 2 to 12 (all stand-ins). */
+const SHOP_JOBS = 3;
+const HALL_JOBS = 4;
 const LEAVE_MIN = 18;
 const LEAVE_MAX = 30;
 const LEAVE_PER_WEEK = 0.5 / 52; // a young adult still at home moves out
@@ -129,6 +134,8 @@ export interface Person {
   left: boolean;
   /** Moves after arriving, in order. */
   moves: { tick: number; to: number }[];
+  /** Dwelling index of the building they work at; null: none (a child, retired, or no opening). */
+  job: number | null;
 }
 
 export interface LifeEvent {
@@ -387,6 +394,7 @@ export class SiteLife {
     this.finish = data.dwellings.map(() => 0);
     data.dwellings.forEach((d, di) => this.populate(di, d.kind, d.residents));
     this.initial = this.people.length;
+    this.assignJobs(0);
   }
 
   /**
@@ -506,6 +514,7 @@ export class SiteLife {
       restUntil: -Infinity,
       residence: p.origin,
       moves: [],
+      job: null,
     };
     this.people.push(person);
     this.alive.push(person);
@@ -632,6 +641,58 @@ export class SiteLife {
     const k = this.kinds[dwelling];
     if (k !== 'home' && k !== 'shop') return 0;
     return capacityOf(this.area[dwelling]!);
+  }
+
+  /** How many people a building employs right now; none for homes and buildings not standing. */
+  jobs(dwelling: number, week: number = this.week): number {
+    const k = this.kinds[dwelling];
+    if (k === 'home' || !this.isBuilt(dwelling, week)) return 0;
+    if (k === 'shop') return SHOP_JOBS;
+    if (k === 'hall') return HALL_JOBS;
+    return Math.max(2, Math.min(12, Math.floor(this.area[dwelling]! / 2)));
+  }
+
+  /** Living people who work at this building. */
+  staff(dwelling: number): Person[] {
+    return this.alive.filter((p) => p.job === dwelling);
+  }
+
+  /**
+   * Give jobs to the working-age people without one: a shop's household works its own shop first, then everyone takes the
+   * nearest opening, in id order. A job is kept until retirement or until the building no longer stands. No random draws.
+   */
+  private assignJobs(week: number): void {
+    const tick = week * TICKS_PER_WEEK;
+    const open = this.kinds.map((_, d) => this.jobs(d, week));
+    const idle: Person[] = [];
+    for (const p of this.alive) {
+      const age = ageAt(p, tick);
+      if (age < ADULT || age >= RETIRE) p.job = null;
+      else if (p.job !== null && open[p.job]! > 0) open[p.job]!--;
+      else {
+        p.job = null;
+        idle.push(p);
+      }
+    }
+    for (const p of idle) {
+      if (this.kinds[p.residence] === 'shop' && open[p.residence]! > 0) (p.job = p.residence), open[p.residence]!--;
+    }
+    const vacant: number[] = [];
+    open.forEach((n, d) => n > 0 && vacant.push(d));
+    for (const p of idle) {
+      if (vacant.length === 0) break;
+      if (p.job !== null) continue;
+      const home = this.origin[p.residence]!;
+      let best = 0;
+      let near = Infinity;
+      for (let i = 0; i < vacant.length; i++) {
+        const o = this.origin[vacant[i]!]!;
+        const far = Math.abs(2 * o.x + o.w - 2 * home.x - home.w) + Math.abs(2 * o.y + o.h - 2 * home.y - home.h);
+        if (far < near) (near = far), (best = i);
+      }
+      p.job = vacant[best]!;
+      if (--open[p.job]! === 0) vacant.splice(best, 1);
+    }
   }
 
   /** Add GROW_STEP open cells on every side; everything keeps its place relative to the town. False at the cap. */
@@ -1400,6 +1461,7 @@ export class SiteLife {
     if (vacant.length > 0 && this.ghostYears < FORGOTTEN_YEARS && roll(base, week, 0, 20) < vacant.length * HOUSEHOLD_PER_VACANT_WEEK * crowd) {
       this.arrive(vacant[Math.floor(roll(base, week, 1, 21) * vacant.length)]!, week, tick, emit);
     }
+    this.assignJobs(week);
   }
 
   /** Once a year: the land is drawn down or grows back, the granary fills or empties, and a long-empty place may be settled again. */
