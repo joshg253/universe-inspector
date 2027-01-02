@@ -1371,16 +1371,18 @@ assert.equal(viewLevel('s1/b2'), 'body');
     assert.equal(pick(false, { ...coast, fish: 0 }).dock, undefined, 'no fish, no dock');
   }
   {
-    // No more of a workplace is appended than its resource's rating and one.
+    // No more of a workplace is laid out and appended together than its resource's rating and one.
     const most: Record<string, number> = {};
     for (let k = 0; k < 12; k++) {
-      const l = new SiteLife(`cap${k}`, packed({ soil: 1, timber: 1, stone: 1 }));
+      const sd = packed({ soil: 1, timber: 1, stone: 1 });
+      ['farm', 'mill', 'quarry'].forEach((kind, i) => Object.assign(sd.dwellings[i]!, { kind, residents: 0 }));
+      const l = new SiteLife(`cap${k}`, sd);
       l.advanceTo(52 * 600);
       const n: Record<string, number> = {};
-      for (const x of kindsOf(l)) n[x] = (n[x] ?? 0) + 1;
+      for (let i = 0; i < l.dwellingCount; i++) n[l.kindOf(i)] = (n[l.kindOf(i)] ?? 0) + 1;
       for (const x of ['farm', 'mill', 'quarry']) most[x] = Math.max(most[x] ?? 0, n[x] ?? 0);
     }
-    assert.deepEqual(most, { farm: 2, mill: 2, quarry: 2 }, 'appended workplaces stop at rating + 1');
+    assert.deepEqual(most, { farm: 2, mill: 2, quarry: 2 }, 'workplaces stop at rating + 1');
   }
   {
     // Ruins hold no slot under the cap, and one reopens only if its kind has room (soil 1: two farms).
@@ -1399,6 +1401,11 @@ assert.equal(viewLevel('s1/b2'), 'body');
     const empty = farms();
     empty.ruinedWeek[0] = empty.ruinedWeek[1] = empty.ruinedWeek[2] = 1;
     assert.ok(Array.from({ length: 200 }, (_, w) => empty.appendedKind(w, 3, false)).includes('farm'), 'ruins do not block a new farm');
+    const unrated = packed({ soil: 1, timber: 0, stone: 0 });
+    for (const i of [0, 1]) unrated.dwellings[i]!.kind = 'mine';
+    const mines = new SiteLife('unrated', unrated) as unknown as { ruinedWeek: number[]; reclaim(d: number): boolean };
+    mines.ruinedWeek[0] = 1;
+    assert.equal(mines.reclaim(0), false, 'an unrated resource counts as zero');
   }
   assert.ok(!seen.has('mill'), 'no timber, no mill');
   assert.ok(seen.has('farm') && seen.has('quarry'), `farms and quarries come from soil and stone: ${[...seen]}`);

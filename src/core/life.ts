@@ -1437,7 +1437,7 @@ export class SiteLife {
   private full(k: Stock): boolean {
     let n = 0;
     for (let d = 0; d < this.kinds.length; d++) if (this.kinds[d] === WORKS_OF[k] && this.ruinedWeek[d]! < 0) n++;
-    return n > (this.around?.[k] ?? Infinity);
+    return this.around !== undefined && n > (this.around[k] ?? 0);
   }
 
   /** Turn a ruin back into a plot to build on. False if it is no ruin, its kind has no room, or its cleared ground has been built on since. */
