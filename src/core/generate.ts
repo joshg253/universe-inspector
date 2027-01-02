@@ -683,7 +683,7 @@ export interface LiveContext {
 
 const ROLES = ['laborer', 'artisan', 'trader', 'keeper', 'scholar', 'guard'] as const;
 /** The role each kind of workplace gives; shops and the hall have two (see `roleOf`). */
-const ROLE_AT: Record<string, string> = { works: 'artisan', mill: 'laborer', quarry: 'laborer', warehouse: 'laborer', farm: 'farmer', mine: 'miner', dock: 'fisher' };
+const ROLE_AT: Record<string, string> = { home: 'farmer', works: 'artisan', mill: 'laborer', quarry: 'laborer', warehouse: 'laborer', farm: 'farmer', mine: 'miner', dock: 'fisher' };
 /** A person's role: their age, else where they work. `pick` is their own random draw, used to split the hall's staff. */
 function roleOf(life: SiteLife, p: Person, age: number, pick: (typeof ROLES)[number]): string {
   if (age < 14) return 'child';
