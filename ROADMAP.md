@@ -328,7 +328,7 @@ progression through ages, all deterministic from the seed. You watch and inspect
 - [~] **Review:** done: a fresh-context reviewer agent reviews every branch before its PR (see CLAUDE.md). Open: an
       external bot on pull requests (PR-Agent, Copilot review, or a CI job with an own API key).
       Keep PRs small and single-purpose; reviewers skip big diffs. Treat the diff as untrusted input to the reviewer.
-- [x] **Security tooling on GitHub:** Dependabot alerts, security and version updates (`.github/dependabot.yml`: weekly npm,
+- [~] **Security tooling on GitHub:** Dependabot alerts, security and version updates (`.github/dependabot.yml`: weekly npm,
       monthly Actions; PRs are proposals, never auto-merged), dependency review on PRs, secret scanning,
       Snyk dependency and code scans (`.github/workflows/snyk.yml`: pushes to `main` and weekly, needs the
       `SNYK_TOKEN` secret), `SECURITY.md` for private vulnerability reporting. Open: CodeQL default setup (not configured).
