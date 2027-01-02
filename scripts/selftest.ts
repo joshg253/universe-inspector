@@ -224,6 +224,76 @@ assert.equal(viewLevel('s1/b2'), 'body');
   for (const [di, n] of occupancy) assert.ok(n <= stepped.capacity(di), 'no dwelling holds more than its footprint allows');
   assert.deepEqual([2, 4, 6, 9, 12, 100].map(capacityOf), [3, 4, 5, 6, 8, 10]);
 
+  // Workplaces: adults of working age hold a job in a standing shop, hall or workplace with an opening, and keep it.
+  {
+    const l = new SiteLife(seed, data);
+    const check = () => {
+      const t = l.week * TICKS_PER_WEEK;
+      for (const p of l.people) {
+        if (p.deathTick !== null || p.job === null) continue;
+        assert.ok(ageAt(p, t) >= 18 && ageAt(p, t) < 67, 'only working ages have a job');
+        assert.ok(l.isBuilt(p.job) && l.kindOf(p.job) !== 'home', 'a job is in a standing building that is not a home');
+      }
+      for (let di = 0; di < l.dwellingCount; di++) assert.ok(l.staff(di).length <= l.jobs(di), 'no building has more workers than jobs');
+      const idle = l.people.some((p) => p.deathTick === null && p.job === null && ageAt(p, t) >= 18 && ageAt(p, t) < 67);
+      if (idle) for (let di = 0; di < l.dwellingCount; di++) assert.equal(l.staff(di).length, l.jobs(di), 'nobody is idle while a job is open');
+    };
+    check();
+    assert.ok(l.people.some((p) => p.job !== null), 'people are at work from the start');
+    l.advanceTo(52 * 5);
+    check();
+    const before = new Map(l.people.filter((p) => p.deathTick === null && p.job !== null).map((p) => [p.id, p.job!]));
+    l.advanceTo(52 * 5 + 1);
+    check();
+    for (const [id, job] of before) {
+      const p = l.people[id]!;
+      if (p.deathTick === null && ageAt(p, l.week * TICKS_PER_WEEK) < 67 && l.isBuilt(job)) assert.equal(p.job, job, 'a job is kept');
+    }
+    let d0Home = 0;
+    const worker = l.people.find((p) => p.deathTick === null && p.job !== null && p.origin < data.dwellings.length)!;
+    const live = { tick: l.week * TICKS_PER_WEEK, life: l };
+    const path = `${data.dwellings[worker.origin]!.path}/p${worker.local}`;
+    d0Home = worker.origin;
+    const link = genRecord(seed, path, new DeltaStore(), live).links?.find((x) => x.label === 'workplace')?.items[0];
+    assert.equal(link?.path, `${site.path}/d${worker.job}`, 'the person record links the workplace');
+    const at = genRecord(seed, link!.path, new DeltaStore(), live).links?.find((x) => x.label === 'staff')?.items ?? [];
+    assert.ok(at.some((c) => c.path === path), 'the building record lists the worker');
+    // The role in a person's record follows where they work.
+    const fits: Record<string, string[]> = { shop: ['keeper', 'trader'], hall: ['scholar', 'guard'], works: ['artisan'], mill: ['laborer'], quarry: ['laborer'], warehouse: ['laborer'], farm: ['farmer'], mine: ['miner'], dock: ['fisher'] };
+    const seen = new Set<string>();
+    for (const years of [5, 100]) {
+      l.advanceTo(52 * years);
+      check();
+      const now = { tick: l.week * TICKS_PER_WEEK, life: l };
+      for (const p of l.people) {
+        if (p.origin >= data.dwellings.length) continue; // the dead keep the role they died in
+        const age = ageAt(p, now.tick);
+        const role = genRecord(seed, `${data.dwellings[p.origin]!.path}/p${p.local}`, new DeltaStore(), now).fields.find((f) => f.label === 'role')!.value as string;
+        const want = age < 14 ? ['child'] : age < 18 ? ['youth'] : age >= 67 ? ['elder'] : p.job === null ? ['idle'] : l.kindOf(p.job) === 'shop' ? [p.residence === p.job ? 'keeper' : 'trader'] : fits[l.kindOf(p.job)]!;
+        assert.ok(want.includes(role), `role ${role} at age ${age}, job ${p.job === null ? 'none' : l.kindOf(p.job)}`);
+        seen.add(role);
+      }
+    }
+    assert.ok(seen.size >= 5, 'several roles show up');
+    const roleAt = (path: string, tick: number) => genRecord(seed, path, new DeltaStore(), { tick, life: l }).fields.find((f) => f.label === 'role')!.value;
+    assert.equal(roleAt(`${data.dwellings[d0Home]!.path}/p999`, l.week * TICKS_PER_WEEK), 'child', 'a person not there yet is not out of work');
+    // Jobs change at week boundaries, so a birthday in the middle of a week changes neither job nor role until the next one.
+    let birthdays = 0;
+    for (let w = l.week + 1; w < l.week + 520 && birthdays < 5; w++) {
+      l.advanceTo(w);
+      const start = w * TICKS_PER_WEEK;
+      const end = start + TICKS_PER_WEEK - 1;
+      for (const p of l.people) {
+        const turns = ageAt(p, end);
+        if (p.deathTick !== null || p.origin >= data.dwellings.length || turns === ageAt(p, start) || (turns !== 18 && turns !== 67)) continue;
+        const path = `${data.dwellings[p.origin]!.path}/p${p.local}`;
+        assert.equal(roleAt(path, end), roleAt(path, start), `role holds for the week of birthday ${turns}`);
+        birthdays++;
+      }
+    }
+    assert.ok(birthdays > 0, 'someone came of age or retired mid-week');
+  }
+
   // Age goes up one per year, and the record without a running district shows the same age as the model at tick 0.
   const d0 = data.dwellings.findIndex((x) => x.residents > 0);
   const p0 = new SiteLife(seed, data).person(d0, 0)!;
@@ -418,6 +488,24 @@ assert.equal(viewLevel('s1/b2'), 'body');
     const settled = before.length - 2; // everything but the closing grid point and the exact end
     assert.deepEqual(after.slice(0, settled), before.slice(0, settled), 'earlier points stay put as a week passes');
     assert.ok(after.length <= 97, 'at most about 96 points');
+  }
+
+  // Who gets which job: a shop's household staffs it first, then each idle adult takes the nearest opening, in id order.
+  {
+    const dw = (i: number, kind: string, x: number, y: number, residents: number) => ({ path: `s0/b0/t0/d${i}`, kind, residents, x, y, w: 2, h: 2 });
+    // Two halls (4 jobs each), near and far, and a shop (3 jobs) between them listed after the homes, so their people come first.
+    const town = new SiteLife(seed, {
+      path: 's0/b0/t0',
+      dwellings: [dw(0, 'home', 10, 10, 8), dw(1, 'hall', 10, 14, 0), dw(2, 'shop', 20, 10, 2), dw(3, 'hall', 50, 50, 0), dw(4, 'home', 10, 6, 8)],
+      grid: { n: 64, cells: new Uint8Array(64 * 64) },
+    });
+    const adults = (d: number) => town.residents(d).filter((p) => ageAt(p, 0) >= 18 && ageAt(p, 0) < 67);
+    const keepers = adults(2);
+    assert.ok(keepers.length > 0 && keepers.every((p) => p.job === 2), 'the shop household works its own shop');
+    const openings = [1, 1, 1, 1, ...Array<number>(3 - keepers.length).fill(2), 3, 3, 3, 3];
+    const others = [...adults(0), ...adults(4)];
+    assert.ok(others.length > 4, 'enough people to fill the near hall');
+    assert.deepEqual(others.map((p) => p.job), others.map((_, i) => openings[i] ?? null), 'nearest opening first');
   }
 
   // Records agree with the model: a dwelling lists its current residents, a moved person still resolves by path.
