@@ -224,15 +224,16 @@ assert.equal(viewLevel('s1/b2'), 'body');
   for (const [di, n] of occupancy) assert.ok(n <= stepped.capacity(di), 'no dwelling holds more than its footprint allows');
   assert.deepEqual([2, 4, 6, 9, 12, 100].map(capacityOf), [3, 4, 5, 6, 8, 10]);
 
-  // Workplaces: adults of working age hold a job in a standing shop, hall or workplace with an opening, and keep it.
+  // Workplaces: adults of working age hold a job in a standing shop, hall, workplace or farmstead with an opening, and keep it.
   {
     const l = new SiteLife(seed, data);
+    const farmstead = (di: number) => data.dwellings[di]?.plot?.farm === true;
     const check = () => {
       const t = l.week * TICKS_PER_WEEK;
       for (const p of l.people) {
         if (p.deathTick !== null || p.job === null) continue;
         assert.ok(ageAt(p, t) >= 18 && ageAt(p, t) < 67, 'only working ages have a job');
-        assert.ok(l.isBuilt(p.job) && l.kindOf(p.job) !== 'home', 'a job is in a standing building that is not a home');
+        assert.ok(l.isBuilt(p.job) && (l.kindOf(p.job) !== 'home' || farmstead(p.job)), 'a job is in a standing building that is not a home, or on a farmstead');
       }
       for (let di = 0; di < l.dwellingCount; di++) assert.ok(l.staff(di).length <= l.jobs(di), 'no building has more workers than jobs');
       const idle = l.people.some((p) => p.deathTick === null && p.job === null && ageAt(p, t) >= 18 && ageAt(p, t) < 67);
@@ -247,7 +248,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
     check();
     for (const [id, job] of before) {
       const p = l.people[id]!;
-      if (p.deathTick === null && ageAt(p, l.week * TICKS_PER_WEEK) < 67 && l.isBuilt(job)) assert.equal(p.job, job, 'a job is kept');
+      if (p.deathTick === null && ageAt(p, l.week * TICKS_PER_WEEK) < 67 && l.isBuilt(job) && !(farmstead(job) && p.residence !== job)) assert.equal(p.job, job, 'a job is kept');
     }
     let d0Home = 0;
     const worker = l.people.find((p) => p.deathTick === null && p.job !== null && p.origin < data.dwellings.length)!;
@@ -259,7 +260,7 @@ assert.equal(viewLevel('s1/b2'), 'body');
     const at = genRecord(seed, link!.path, new DeltaStore(), live).links?.find((x) => x.label === 'staff')?.items ?? [];
     assert.ok(at.some((c) => c.path === path), 'the building record lists the worker');
     // The role in a person's record follows where they work.
-    const fits: Record<string, string[]> = { shop: ['keeper', 'trader'], hall: ['scholar', 'guard'], works: ['artisan'], mill: ['laborer'], quarry: ['laborer'], warehouse: ['laborer'], farm: ['farmer'], mine: ['miner'], dock: ['fisher'] };
+    const fits: Record<string, string[]> = { home: ['farmer'], shop: ['keeper', 'trader'], hall: ['scholar', 'guard'], works: ['artisan'], mill: ['laborer'], quarry: ['laborer'], warehouse: ['laborer'], farm: ['farmer'], mine: ['miner'], dock: ['fisher'] };
     const seen = new Set<string>();
     for (const years of [5, 100]) {
       l.advanceTo(52 * years);
@@ -492,20 +493,89 @@ assert.equal(viewLevel('s1/b2'), 'body');
 
   // Who gets which job: a shop's household staffs it first, then each idle adult takes the nearest opening, in id order.
   {
-    const dw = (i: number, kind: string, x: number, y: number, residents: number) => ({ path: `s0/b0/t0/d${i}`, kind, residents, x, y, w: 2, h: 2 });
+    const dw = (i: number, kind: string, x: number, y: number, residents: number, farm?: true) => ({ path: `s0/b0/t0/d${i}`, kind, residents, x, y, w: 2, h: 2, ...(farm ? { plot: { x, y, w: 6, h: 8, farm } } : {}) });
     // Two halls (4 jobs each), near and far, and a shop (3 jobs) between them listed after the homes, so their people come first.
     const town = new SiteLife(seed, {
       path: 's0/b0/t0',
-      dwellings: [dw(0, 'home', 10, 10, 8), dw(1, 'hall', 10, 14, 0), dw(2, 'shop', 20, 10, 2), dw(3, 'hall', 50, 50, 0), dw(4, 'home', 10, 6, 8)],
+      dwellings: [dw(0, 'home', 10, 10, 8), dw(1, 'hall', 10, 14, 0), dw(2, 'shop', 20, 10, 2), dw(3, 'hall', 50, 50, 0), dw(4, 'home', 10, 6, 8), dw(5, 'home', 10, 12, 3, true)],
       grid: { n: 64, cells: new Uint8Array(64 * 64) },
     });
     const adults = (d: number) => town.residents(d).filter((p) => ageAt(p, 0) >= 18 && ageAt(p, 0) < 67);
     const keepers = adults(2);
     assert.ok(keepers.length > 0 && keepers.every((p) => p.job === 2), 'the shop household works its own shop');
-    const openings = [1, 1, 1, 1, ...Array<number>(3 - keepers.length).fill(2), 3, 3, 3, 3];
+    const farmers = adults(5);
+    assert.ok(farmers.length > 0 && farmers.every((p) => p.job === 5), 'a farmstead household works its own fields');
+    assert.equal(town.jobs(5), 4, 'a farm\'s jobs follow the size of its land');
+    const spare = 4 - farmers.length;
+    assert.ok(spare > 0);
+    const openings = [...Array<number>(spare).fill(5), 1, 1, 1, 1, ...Array<number>(3 - keepers.length).fill(2), 3, 3, 3, 3];
     const others = [...adults(0), ...adults(4)];
     assert.ok(others.length > 4, 'enough people to fill the near hall');
     assert.deepEqual(others.map((p) => p.job), others.map((_, i) => openings[i] ?? null), 'nearest opening first');
+  }
+
+  // Hired hands take a farmstead's spare jobs, and make way when someone of the household needs one.
+  {
+    const farm = (i: number, x: number) => ({ path: `s0/b0/t0/d${i}`, kind: 'home', residents: 5, x, y: 20, w: 3, h: 3, plot: { x, y: 20, w: 6, h: 8, farm: true as const } });
+    const home = (i: number, x: number) => ({ path: `s0/b0/t0/d${i}`, kind: 'home', residents: 6, x, y: 10, w: 3, h: 3 });
+    const l = new SiteLife(seed, { path: 's0/b0/t0', dwellings: [farm(0, 10), farm(1, 30), farm(2, 50), home(3, 10), home(4, 30), home(5, 50)], grid: { n: 64, cells: new Uint8Array(64 * 64) } });
+    let hands = 0;
+    let bumped = 0;
+    let before = new Map<number, number>();
+    for (let w = 1; w <= 52 * 30; w++) {
+      l.advanceTo(w);
+      const t = w * TICKS_PER_WEEK;
+      const working = l.people.filter((p) => p.deathTick === null && ageAt(p, t) >= 18 && ageAt(p, t) < 67);
+      for (let f = 0; f < 3; f++) {
+        const others = l.staff(f).filter((p) => p.residence !== f);
+        hands += others.length;
+        if (working.some((p) => p.residence === f && p.job === null)) assert.equal(others.length, 0, 'the household comes before hired hands');
+      }
+      for (const p of working) if (before.has(p.id) && p.job !== before.get(p.id) && p.residence !== before.get(p.id) && l.isBuilt(before.get(p.id)!)) bumped++;
+      before = new Map(working.filter((p) => p.job !== null && p.job < 3).map((p) => [p.id, p.job!]));
+    }
+    assert.ok(hands > 0, 'farmsteads hire from outside');
+    assert.ok(bumped > 0, 'a hired hand made way');
+  }
+
+  // A farmstead's jobs stay within 2 to 8 whatever its size, and end once the house has stood empty long enough to be derelict.
+  {
+    const farm = (i: number, x: number, w: number, h: number) => ({ path: `s0/b0/t0/d${i}`, kind: 'home', residents: 0, x, y: 20, w: 3, h: 3, plot: { x, y: 20, w, h, farm: true as const } });
+    const home = { path: 's0/b0/t0/d2', kind: 'home', residents: 6, x: 10, y: 10, w: 3, h: 3 };
+    const l = new SiteLife(seed, { path: 's0/b0/t0', dwellings: [farm(0, 10, 14, 10), farm(1, 30, 4, 4), home], grid: { n: 64, cells: new Uint8Array(64 * 64) } });
+    assert.deepEqual([l.jobs(0), l.jobs(1)], [8, 2]);
+    assert.ok(l.staff(0).length > 0, 'an empty farm is still worked at first');
+    let derelict = 0;
+    for (let w = 1; w <= 52 * 30; w++) {
+      l.advanceTo(w);
+      for (const f of [0, 1]) {
+        if (!l.isDerelict(f)) continue;
+        derelict++;
+        assert.deepEqual([l.jobs(f), l.staff(f).length], [0, 0], 'a derelict farmstead gives no work');
+      }
+    }
+    assert.ok(derelict > 0, 'a farmstead went derelict');
+    // A farmstead finished partway through a long jump goes derelict the same as one watched all along, and whoever moves
+    // into a derelict one has its fields the same week.
+    const late = { path: 's0/b0/t0', dwellings: [...[10, 30, 50].map((x, i) => ({ ...farm(i, x, 6, 8), built: 100 })), { path: 's0/b0/t0/d3', kind: 'home', residents: 3, x: 10, y: 10, w: 3, h: 3 }], grid: { n: 64, cells: new Uint8Array(64 * 64) } };
+    const jumped = new SiteLife('alpha', late);
+    const watched = new SiteLife('alpha', late);
+    jumped.advanceTo(52 * 30);
+    for (let w = 1; w <= 52 * 30; w++) watched.advanceTo(w);
+    // In this town a household arrives on a farmstead long derelict, in week 599.
+    const arrivals = new SiteLife('s1', { ...late, dwellings: late.dwellings.map((d) => ({ ...d, built: 0 })) });
+    let returned = false;
+    for (let w = 1; w <= 599; w++) {
+      const derelict = [0, 1, 2].map((f) => arrivals.isDerelict(f));
+      arrivals.advanceTo(w);
+      for (const f of [0, 1, 2]) {
+        if (arrivals.residents(f).length === 0) continue;
+        returned ||= derelict[f]!;
+        assert.ok(arrivals.jobs(f) > 0, `an occupied farmstead has work the week its household arrives (week ${w})`);
+      }
+    }
+    assert.ok(returned, 'a household moved onto a derelict farmstead');
+    assert.deepEqual(jumped.people.map((p) => p.job), watched.people.map((p) => p.job), 'jumping equals watching: same jobs');
   }
 
   // Records agree with the model: a dwelling lists its current residents, a moved person still resolves by path.

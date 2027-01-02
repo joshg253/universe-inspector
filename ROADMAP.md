@@ -241,13 +241,12 @@ progression through ages, all deterministic from the seed. You watch and inspect
       Player verbs (found a settlement, fund an industry, build a road, ...) are deliberately undecided: build the world
       first, watch it live, then choose. Open question: inspector (investigate, scan, score) vs ruler (nudge, build).
 - [~] **Daily routines (work and school):** done: each working-age person holds a job (`Person.job`, assigned in the fold,
-      nearest opening), shown as Works at, Jobs, Workers and Role. Left:
+      nearest opening; farmsteads are worked by their household and hired hands), shown as Works at, Jobs, Workers and Role. Left:
       school (children, with students and teachers; needs a building kind or the hall); `whereAt(person, tick)` from the
       tick of day and day of the week (pure, nothing stored; local solar time for night shifts), shown as dots moving
       between buildings and "at: X" in the record. Understaffing is then measurable, and ties into terrain resources and
-      industry (what a works makes decides its staff). Farmstead households should work their own fields (they are homes, so
-      they have no jobs and show as No work). Young towns have far more working-age adults than openings, so most show as No work: they need other work
-      (fields, trades) or more workplaces.
+      industry (what a works makes decides its staff). Young towns can have more working-age adults than openings, so some show as
+      No work: they need other work (trades) or more workplaces.
 - [~] **Starting households:** done: tick-0 homes hold couples with children, single parents, older parents with grown
       children, step-parent families, three generations and housemates; parents are recorded only inside the dwelling (no ancestors before
       tick 0), every parent was an adult at each birth, and the residents list shows couples with children indented

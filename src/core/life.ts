@@ -267,7 +267,7 @@ export interface SiteLifeSeed {
     /** The week it is finished; absent or 0: standing from the start; -1: held in reserve until the town needs it. Until then nobody lives there and it does not grow. */
     built?: number;
     /** The parcel it stands on; a home grows only inside it. Absent: no bound. */
-    plot?: { x: number; y: number; w: number; h: number };
+    plot?: { x: number; y: number; w: number; h: number; farm?: true };
   }[];
   /** The district grid (side n, one terrain code per cell), so a home can find free ground to grow into. */
   grid: { n: number; cells: Uint8Array };
@@ -312,6 +312,8 @@ export class SiteLife {
   /** The week each rung above the start was reached, in order. */
   private readonly ageWeeks: number[] = [];
   private readonly kinds: string[];
+  /** Jobs the fields of each farmstead give (0 for every other building). */
+  private readonly fields: number[];
   /** Dwellings the layout gave; later indices were appended. */
   private readonly seeded: number;
   /** The people alive now, in id order. The fold walks this instead of everyone who ever lived, so a long run costs
@@ -361,6 +363,7 @@ export class SiteLife {
     this.base = hash32(`${seed}|${data.path}|life`);
     this.kinds = data.dwellings.map((d) => d.kind);
     this.seeded = data.dwellings.length;
+    this.fields = data.dwellings.map((d) => (d.kind === 'home' && d.plot?.farm ? Math.max(2, Math.min(8, Math.floor((d.plot.w * d.plot.h) / 12))) : 0));
     this.byOrigin = data.dwellings.map(() => []);
     this.extra = data.dwellings.map(() => []);
     this.area = data.dwellings.map((d) => d.w * d.h);
@@ -643,10 +646,14 @@ export class SiteLife {
     return capacityOf(this.area[dwelling]!);
   }
 
-  /** How many people a building employs right now; none for homes and buildings not standing. */
+  /** How many people a building employs right now; none for buildings not standing, homes other than farmsteads, or
+   *  derelict farmsteads. */
   jobs(dwelling: number, week: number = this.week): number {
     const k = this.kinds[dwelling];
-    if (k === 'home' || !this.isBuilt(dwelling, week)) return 0;
+    if (!this.isBuilt(dwelling, week)) return 0;
+    // Appended homes have no fields, and a derelict farmstead's lie fallow.
+    // (Not `isDerelict`: it asks about `this.week`, which stays behind until a long jump ends.)
+    if (k === 'home') return this.emptyWeeks[dwelling]! >= DERELICT_WEEKS ? 0 : this.fields[dwelling] ?? 0;
     if (k === 'shop') return SHOP_JOBS;
     if (k === 'hall') return HALL_JOBS;
     return Math.max(2, Math.min(12, Math.floor(this.area[dwelling]! / 2)));
@@ -658,25 +665,55 @@ export class SiteLife {
   }
 
   /**
-   * Give jobs to the working-age people without one: a shop's household works its own shop first, then everyone takes the
-   * nearest opening, in id order. A job is kept until retirement or until the building no longer stands. No random draws.
+   * Give jobs to the working-age people without one: a shop's or farmstead's household works its own first, then everyone
+   * takes the nearest opening, in id order. A job is kept until retirement or until the building no longer stands, except
+   * that a farmstead's hired hand (someone living elsewhere) makes way for one of the household. No random draws.
    */
   private assignJobs(week: number): void {
     const tick = week * TICKS_PER_WEEK;
+    for (const p of this.alive) if (this.fields[p.residence]) this.emptyWeeks[p.residence] = 0; // newcomers count at once
     const open = this.kinds.map((_, d) => this.jobs(d, week));
     const idle: Person[] = [];
+    const hired: Person[] = []; // on a farmstead they do not live on: they count after the household has claimed
     for (const p of this.alive) {
       const age = ageAt(p, tick);
       if (age < ADULT || age >= RETIRE) p.job = null;
+      else if (p.job !== null && p.job !== p.residence && this.fields[p.job]) hired.push(p);
       else if (p.job !== null && open[p.job]! > 0) open[p.job]!--;
       else {
         p.job = null;
         idle.push(p);
       }
     }
-    for (const p of idle) {
-      if (this.kinds[p.residence] === 'shop' && open[p.residence]! > 0) (p.job = p.residence), open[p.residence]!--;
+    const inOrder = idle.length; // anyone added below breaks the id order
+    const hands = new Map<number, Person[]>();
+    for (const p of hired) {
+      const farm = p.job!;
+      if (open[farm]! > 0) {
+        open[farm]!--;
+        const there = hands.get(farm);
+        if (there) there.push(p);
+        else hands.set(farm, [p]);
+      } else {
+        p.job = null;
+        idle.push(p);
+      }
     }
+    // The list grows while it is walked: a hand who makes way gets the same chance at their own household's.
+    for (let i = 0; i < idle.length; i++) {
+      const p = idle[i]!;
+      const own = p.residence;
+      if (this.kinds[own] !== 'shop' && !this.fields[own]) continue;
+      if (open[own]! > 0) (p.job = own), open[own]!--;
+      else {
+        const out = hands.get(own)?.pop();
+        if (!out) continue;
+        p.job = own;
+        out.job = null;
+        idle.push(out);
+      }
+    }
+    if (idle.length > inOrder) idle.sort((a, b) => a.id - b.id); // those who just made way take their turn with the rest
     const vacant: number[] = [];
     open.forEach((n, d) => n > 0 && vacant.push(d));
     for (const p of idle) {
