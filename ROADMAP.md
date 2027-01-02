@@ -246,7 +246,8 @@ progression through ages, all deterministic from the seed. You watch and inspect
       tick of day and day of the week (pure, nothing stored; local solar time for night shifts), shown as dots moving
       between buildings and "at: X" in the record. Understaffing is then measurable, and ties into terrain resources and
       industry (what a works makes decides its staff). Farmstead households should work their own fields (they are homes, so
-      they have no jobs and show as No work).
+      they have no jobs and show as No work). Young towns have far more working-age adults than openings, so most show as No work: they need other work
+      (fields, trades) or more workplaces.
 - [~] **Starting households:** done: tick-0 homes hold couples with children, single parents, older parents with grown
       children, step-parent families, three generations and housemates; parents are recorded only inside the dwelling (no ancestors before
       tick 0), every parent was an adult at each birth, and the residents list shows couples with children indented
